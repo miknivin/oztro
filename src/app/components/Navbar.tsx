@@ -34,11 +34,14 @@ export function Navbar() {
     return pathname === to;
   };
 
+  // At the top of Home the bar sits on the hero video, so the logo and links turn white
+  const overVideo = pathname === "/" && !scrolled && !open;
+
   return (
     <header
       className={[
         "fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300",
-        open ? "bg-white border-line" : scrolled ? "bg-white/90 backdrop-blur-[16px] border-line" : "bg-transparent border-transparent",
+        open ? "bg-white border-line" : scrolled ? "bg-white/95 backdrop-blur-[16px] border-line" : "bg-transparent border-transparent",
       ].join(" ")}
     >
       <div className="page-container h-[68px] lg:h-[80px] flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]">
@@ -47,7 +50,7 @@ export function Navbar() {
           <img
             src={imgOzttro.src ?? imgOzttro}
             alt="OZTTRO"
-            className="h-[42px] lg:h-[46px] w-auto"
+            className={`h-[42px] lg:h-[46px] w-auto transition-[filter] duration-300 ${overVideo ? "brightness-0 invert" : ""}`}
           />
         </Link>
 
@@ -60,14 +63,16 @@ export function Navbar() {
               aria-current={isActive(l.to) ? "page" : undefined}
               className={[
                 "relative py-2 text-[15px] leading-6 font-semibold transition-colors duration-200",
-                isActive(l.to) ? "text-ink" : "text-subtle hover:text-ink",
+                overVideo
+                  ? isActive(l.to) ? "text-white" : "text-white/85 hover:text-white"
+                  : isActive(l.to) ? "text-ink" : "text-subtle hover:text-ink",
               ].join(" ")}
             >
               {l.label}
               {isActive(l.to) && (
                 <motion.span
                   layoutId="nav-underline"
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand rounded-full"
+                  className={`absolute bottom-0 left-0 right-0 h-0.5 rounded-full ${overVideo ? "bg-white" : "bg-brand"}`}
                   transition={{ type: "spring", stiffness: 380, damping: 30 }}
                 />
               )}
@@ -78,7 +83,7 @@ export function Navbar() {
         <div className="hidden lg:flex items-center justify-self-end gap-7">
           <Link
             href="/service"
-            className="py-2 text-[15px] leading-6 font-semibold text-ink hover:text-brand transition-colors"
+            className={`py-2 text-[15px] leading-6 font-semibold transition-colors ${overVideo ? "text-white hover:text-white/80" : "text-ink hover:text-brand"}`}
           >
             Explore
           </Link>
@@ -94,9 +99,9 @@ export function Navbar() {
           aria-label="Toggle menu"
           aria-expanded={open}
         >
-          <motion.span animate={open ? { rotate: 45, y: 8 } : { rotate: 0, y: 0 }} className="block w-6 h-0.5 rounded-full bg-ink origin-center" />
-          <motion.span animate={open ? { opacity: 0 } : { opacity: 1 }} className="block w-6 h-0.5 rounded-full bg-ink" />
-          <motion.span animate={open ? { rotate: -45, y: -8 } : { rotate: 0, y: 0 }} className="block w-6 h-0.5 rounded-full bg-ink origin-center" />
+          <motion.span animate={open ? { rotate: 45, y: 8 } : { rotate: 0, y: 0 }} className={`block w-6 h-0.5 rounded-full origin-center ${overVideo ? "bg-white" : "bg-ink"}`} />
+          <motion.span animate={open ? { opacity: 0 } : { opacity: 1 }} className={`block w-6 h-0.5 rounded-full ${overVideo ? "bg-white" : "bg-ink"}`} />
+          <motion.span animate={open ? { rotate: -45, y: -8 } : { rotate: 0, y: 0 }} className={`block w-6 h-0.5 rounded-full origin-center ${overVideo ? "bg-white" : "bg-ink"}`} />
         </button>
       </div>
 

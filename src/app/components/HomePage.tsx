@@ -29,76 +29,72 @@ function Hero() {
   });
 
   return (
-    <section className="pt-[100px] lg:pt-[136px] pb-16 md:pb-24">
-      <div className="page-container">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 lg:items-end">
-          <div className="lg:col-span-7">
-            {/* Badge */}
-            <motion.div {...enter(0)} className="inline-flex items-center gap-2 bg-brand-soft rounded-full px-4 py-1.5 mb-5 lg:mb-7">
-              <span className="size-1.5 rounded-full bg-brand" />
-              <span className="font-bold text-brand-dark text-[12px] leading-5 tracking-[0.04em]">ESTABLISHED 2014 • GLOBAL REACH</span>
-            </motion.div>
-
-            {/* Headline */}
-            <motion.h1
-              {...enter(0.08)}
-              className="font-extrabold text-ink text-[clamp(2.125rem,10.4vw,4rem)] lg:text-[58px] xl:text-[74px] tracking-[-0.04em] leading-[1.06]"
-            >
-              Defining <span className="text-brand">Global</span>
-              <br />
-              <span className="text-brand">Spice</span> Excellence.
-            </motion.h1>
-          </div>
-
-          <div className="lg:col-span-5 lg:pb-2">
-            {/* Subtext */}
-            <motion.p {...enter(0.16)} className="text-body text-[16px] md:text-[18px] leading-[1.7] max-w-[520px]">
-              Strategically sourcing and exporting the world's finest spices. Experience a seamless trade pipeline where quality meets cinematic precision.
-            </motion.p>
-
-            {/* CTAs */}
-            <motion.div {...enter(0.24)} className="flex flex-col min-[360px]:flex-row gap-3 mt-6 lg:mt-8">
-              <Link href="/contact" className={`${primaryBtn} max-sm:flex-1 max-sm:px-4`}>Start Sourcing</Link>
-              <button className={`${secondaryBtn} max-sm:flex-1 max-sm:px-4`}>Quality Protocol</button>
-            </motion.div>
-          </div>
-        </div>
-
-        {/* Video panel */}
-        <motion.div
-          {...enter(0.32)}
-          className="relative overflow-hidden rounded-[20px] md:rounded-[28px] bg-brand-soft aspect-[4/3] sm:aspect-[16/9] lg:aspect-[21/9] mt-10 lg:mt-14"
+    <section className="relative isolate overflow-hidden bg-[#0a1d42] min-h-svh flex flex-col justify-end">
+      {/* Video background — rendered at native resolution, NO scale transform.
+          Full height on desktop; on phones and tablets it fills the top so the ship shows above the text */}
+      <div className="absolute inset-x-0 top-0 h-[58%] lg:h-full -z-10">
+        <video
+          autoPlay
+          muted
+          loop
+          playsInline
+          className="absolute inset-0 w-full h-full object-cover object-[97%_center] lg:object-center"
         >
-          <video
-            autoPlay
-            muted
-            loop
-            playsInline
-            className="absolute inset-0 w-full h-full object-cover object-[80%_center] lg:object-center"
-          >
-            <source src={heroVideo} type="video/mp4" />
-          </video>
+          <source src={heroVideo} type="video/mp4" />
+        </video>
+        {/* Navy shading behind the menu and the text only, so the ship stays clear */}
+        <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#081a3d]/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0a1d42] to-transparent to-50% lg:from-[#081a3d]/70 lg:via-[#081a3d]/15 lg:via-50% lg:to-85%" />
+        <div className="absolute inset-0 hidden lg:block bg-gradient-to-r from-[#081a3d]/65 via-[#081a3d]/25 via-45% to-transparent to-70%" />
+      </div>
+
+      <div className="page-container pt-[120px] max-lg:portrait:pt-[290px] lg:pt-[140px] pb-8 lg:pb-10">
+        {/* Badge */}
+        <motion.div {...enter(0)} className="inline-flex items-center gap-2 bg-white rounded-full px-4 py-1.5 mb-5 lg:mb-7">
+          <span className="size-1.5 rounded-full bg-brand" />
+          <span className="font-bold text-brand-dark text-[12px] leading-5 tracking-[0.04em]">ESTABLISHED 2014 • GLOBAL REACH</span>
+        </motion.div>
+
+        {/* Headline */}
+        <motion.h1
+          {...enter(0.08)}
+          className="font-extrabold text-white text-[clamp(2.125rem,10.4vw,4rem)] lg:text-[68px] xl:text-[80px] tracking-[-0.04em] leading-[1.06]"
+        >
+          Defining <span className="text-[#9cc7ff]">Global</span>
+          <br />
+          <span className="text-[#9cc7ff]">Spice</span> Excellence.
+        </motion.h1>
+
+        {/* Subtext */}
+        <motion.p {...enter(0.16)} className="text-white/90 text-[16px] md:text-[18px] leading-[1.7] max-w-[540px] mt-5 lg:mt-6">
+          Strategically sourcing and exporting the world's finest spices. Experience a seamless trade pipeline where quality meets cinematic precision.
+        </motion.p>
+
+        {/* CTAs */}
+        <motion.div {...enter(0.24)} className="flex flex-col min-[360px]:flex-row gap-3 mt-6 lg:mt-8">
+          <Link href="/contact" className={`${primaryBtn} max-sm:flex-1 max-sm:px-4`}>Start Sourcing</Link>
+          <button className={`${secondaryBtn} max-sm:flex-1 max-sm:px-4`}>Quality Protocol</button>
         </motion.div>
 
         {/* Stats */}
-        <motion.div {...enter(0.4)} className="grid grid-cols-3 divide-x divide-line mt-8 md:mt-10">
+        <motion.div {...enter(0.32)} className="grid grid-cols-3 sm:flex gap-4 sm:gap-16 lg:gap-20 border-t border-white/25 mt-9 lg:mt-14 pt-6 lg:pt-7">
           {[
             { val: "10+", label: "Years of Authority" },
             { val: "250+", label: "Global Partners" },
             { val: "Live", label: "Export Tracking", dot: true },
           ].map((s) => (
-            <div key={s.label} className="px-3 md:px-8 flex flex-col items-center text-center">
+            <div key={s.label}>
               <div className="flex items-center gap-2">
                 {s.dot && (
                   <motion.span
                     animate={{ opacity: [1, 0.35, 1] }}
                     transition={{ duration: 2, repeat: Infinity }}
-                    className="bg-live rounded-full size-2 md:size-2.5 shrink-0"
+                    className="bg-[#4ade80] rounded-full size-2 md:size-2.5 shrink-0"
                   />
                 )}
-                <p className="font-bold text-ink text-[26px] md:text-[36px] tracking-[-0.03em] leading-[1.2]">{s.val}</p>
+                <p className="font-bold text-white text-[26px] md:text-[34px] tracking-[-0.03em] leading-[1.2]">{s.val}</p>
               </div>
-              <p className="text-body text-[13px] md:text-[15px] leading-5 mt-1">{s.label}</p>
+              <p className="text-white/90 text-[13px] md:text-[15px] leading-5 mt-1">{s.label}</p>
             </div>
           ))}
         </motion.div>
