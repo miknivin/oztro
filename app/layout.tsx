@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Navbar } from "@/app/components/Navbar";
 import { Footer } from "@/app/components/Footer";
+import { MotionProvider } from "@/app/components/animations";
 
 export const metadata: Metadata = {
   title: "OZTTRO — Premium Global Spice Exports",
@@ -12,6 +13,10 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -19,10 +24,12 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="bg-black min-h-screen font-['Manrope']">
-        <Navbar />
-        <main>{children}</main>
-        <Footer />
+      <body className="bg-white text-body min-h-screen font-sans">
+        <MotionProvider>
+          <Navbar />
+          <main className="overflow-x-clip">{children}</main>
+          <Footer />
+        </MotionProvider>
       </body>
     </html>
   );

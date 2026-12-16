@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 @import 'tailwindcss' source(none);
 @source '../src/**/*.{js,ts,jsx,tsx}';
@@ -19,8 +19,40 @@ html {
 }
 
 ::selection {
-  background: rgba(0, 219, 233, 0.25);
-  color: #e5e2e3;
+  background: #cfe1ff;
+  color: #0c2350;
+}
+
+/* Brand palette, taken from the OZTTRO logo navy and blue */
+@theme {
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #0c2350;
+  --color-body: #47536b;
+  --color-subtle: #626e86;
+  --color-brand: #0062ea;
+  --color-brand-dark: #004fc2;
+  --color-brand-soft: #e7f0ff;
+  --color-mist: #f5f8fd;
+  --color-line: #dfe7f3;
+  --color-live: #0f9d58;
+  --color-live-soft: #e4f6ec;
+}
+
+/* One container for every section, the navbar and the footer, so edges line up */
+@utility page-container {
+  width: 100%;
+  max-width: 84rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+
+  @media (width >= 48rem) {
+    padding-inline: 2.5rem;
+  }
+
+  @media (width >= 64rem) {
+    padding-inline: 4rem;
+  }
 }
 
 :root {
@@ -153,6 +185,11 @@ html {
 
   html {
     font-size: var(--font-size);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 3px;
   }
 
   h1 {
