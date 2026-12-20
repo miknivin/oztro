@@ -108,6 +108,6 @@ There is no test suite. `npm run lint` (`next lint`) does nothing useful because
   - Many `package.json` dependencies, such as MUI, emotion, react-slick and recharts.
 
 ### Repo notes
-- `oztro-cardamon/` holds the client's original product photos (~30 MB) and the pack dieline PDF, which is the source of all product copy. It is untracked; don't commit it. The product WebPs were generated from it with sharp at quality 86.
+- `oztro-cardamon/` holds the client's original product photos (~30 MB) and the pack dieline PDF, which is the source of all product copy. It is git-ignored and stays on the owner's PC; don't commit it. The product WebPs were generated from it with sharp at quality 86.
 - `.gitignore` excludes `.env` and `.env*.local`. `.env.example` lists the variables.
 - `querySrv ECONNREFUSED` when connecting to Atlas means Node's DNS can't do the SRV lookup that a `mongodb+srv://` string needs. On the owner's Windows PC, the Wi-Fi's link-local IPv6 DNS (`fe80::1`) makes Node fall back to `127.0.0.1`. The local `.env` files therefore use Atlas's standard `mongodb://host1,host2,host3/...` string. Either form works on Vercel.
