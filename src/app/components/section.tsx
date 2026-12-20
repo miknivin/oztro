@@ -32,13 +32,17 @@ export function IconTile({ d, vw }: { d: string; vw: string }) {
 }
 
 /* ── Export pipeline — vertical timeline on small screens, row on desktop ── */
-export type PipelineStep = { d: string; vw: string; label: string; desc: string };
+/* Each step takes either raw svg path data (d + vw) or a ready-made icon */
+export type PipelineStep = { d?: string; vw?: string; icon?: ReactNode; label: string; desc: string };
 
-export function Pipeline({ steps }: { steps: PipelineStep[] }) {
+export function Pipeline({ steps, title = "The Export Pipeline", intro }: { steps: PipelineStep[]; title?: string; intro?: string }) {
   return (
     <>
-      <FadeUp>
-        <h2 className={`${h2Cls} text-center mb-10 md:mb-14`}>The Export Pipeline</h2>
+      <FadeUp className="text-center mb-10 md:mb-14">
+        <h2 className={h2Cls}>{title}</h2>
+        {intro && (
+          <p className="text-body text-[16px] md:text-[17px] leading-[1.7] max-w-[600px] mx-auto mt-4">{intro}</p>
+        )}
       </FadeUp>
       <Stagger fast className="max-w-[440px] lg:max-w-none mx-auto flex flex-col lg:flex-row">
         {steps.map((s, i) => (
@@ -54,9 +58,11 @@ export function Pipeline({ steps }: { steps: PipelineStep[] }) {
               />
             )}
             <div className="bg-white border border-brand/25 text-brand rounded-full size-14 flex items-center justify-center shrink-0">
-              <svg className="size-5" viewBox={s.vw} fill="none" aria-hidden>
-                <path d={s.d} fill="currentColor" />
-              </svg>
+              {s.icon ?? (
+                <svg className="size-5" viewBox={s.vw} fill="none" aria-hidden>
+                  <path d={s.d} fill="currentColor" />
+                </svg>
+              )}
             </div>
             <div className="pt-1 lg:pt-0">
               <p className="font-bold text-ink text-[16px] leading-6">{s.label}</p>

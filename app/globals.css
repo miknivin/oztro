@@ -37,6 +37,11 @@ html {
   --color-line: #dfe7f3;
   --color-live: #0f9d58;
   --color-live-soft: #e4f6ec;
+  --color-danger: #c62828;
+
+  /* Retail packaging colours, sampled from the cardamom pack photos */
+  --color-pack: #21385a;
+  --color-gold: #dbc19c;
 }
 
 /* One container for every section, the navbar and the footer, so edges line up */

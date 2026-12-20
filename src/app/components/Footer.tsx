@@ -1,10 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import imgOzttro from "../../imports/Home/050501e02414c271f1c74ea4920a4ce4b3740e30.png";
+import { addressLines, business, policyLinks } from "../../data/business";
 
 const headingCls = "font-bold text-ink text-[15px] leading-6";
-const itemCls = "py-1.5 text-body text-[15px] leading-6 cursor-pointer hover:text-brand transition-colors";
+const itemCls = "py-1.5 text-body text-[15px] leading-6 hover:text-brand transition-colors";
+
+const companyLinks = [
+  { href: "/about", label: "About Us" },
+  { href: "/service", label: "Services" },
+  { href: "/shop", label: "Shop" },
+  { href: "/contact", label: "Contact Us" },
+];
 
 export function Footer() {
   const [email, setEmail] = useState("");
@@ -19,27 +28,39 @@ export function Footer() {
             <p className="text-body text-[15px] leading-6 max-w-[320px]">
               Elevating the world's spice markets through technological precision and agricultural integrity.
             </p>
-          </div>
-
-          {/* Operations */}
-          <div className="lg:col-span-2 flex flex-col gap-3">
-            <p className={headingCls}>Operations</p>
-            <div className="flex flex-col">
-              {["Strategic Sourcing", "Export Compliance", "Partner Portal"].map((item) => (
-                <span key={item} className={itemCls}>{item}</span>
-              ))}
-            </div>
+            {/* Legal name, address and email: required on the site by Razorpay and the E-Commerce Rules */}
+            <address className="not-italic text-subtle text-[14px] leading-[1.6] max-w-[320px]">
+              <span className="block font-semibold text-ink">{business.legalName}</span>
+              {addressLines.join(", ")}
+              <a href={`mailto:${business.email}`} className="block mt-1 text-body hover:text-brand transition-colors">
+                {business.email}
+              </a>
+            </address>
           </div>
 
           {/* Company */}
-          <div className="lg:col-span-2 flex flex-col gap-3">
+          <nav aria-label="Company" className="lg:col-span-2 flex flex-col gap-3">
             <p className={headingCls}>Company</p>
-            <div className="flex flex-col">
-              {["Privacy Policy", "Terms of Trade", "Quality Standards"].map((item) => (
-                <span key={item} className={itemCls}>{item}</span>
+            <ul className="flex flex-col">
+              {companyLinks.map((l) => (
+                <li key={l.href} className="flex">
+                  <Link href={l.href} className={itemCls}>{l.label}</Link>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </nav>
+
+          {/* Policies */}
+          <nav aria-label="Policies" className="lg:col-span-2 flex flex-col gap-3">
+            <p className={headingCls}>Policies</p>
+            <ul className="flex flex-col">
+              {policyLinks.map((l) => (
+                <li key={l.href} className="flex">
+                  <Link href={l.href} className={itemCls}>{l.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
 
           {/* Newsletter */}
           <div className="col-span-2 lg:col-span-4 flex flex-col gap-3">
@@ -64,10 +85,11 @@ export function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="border-t border-line py-7">
+        <div className="border-t border-line py-7 flex flex-col sm:flex-row sm:justify-between gap-2">
           <p className="font-medium text-subtle text-[13px] leading-5">
-            © 2026 OZTTRO. DEFINING GLOBAL SPICE EXCELLENCE.
+            © 2026 {business.legalName}. All rights reserved.
           </p>
+          <p className="font-medium text-subtle text-[13px] leading-5">FSSAI Lic. No. {business.fssai}</p>
         </div>
       </div>
     </footer>

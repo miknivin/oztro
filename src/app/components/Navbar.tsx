@@ -7,6 +7,15 @@ import { motion, AnimatePresence } from "motion/react";
 import { primaryBtn } from "./section";
 import imgOzttro from "../../imports/Home/050501e02414c271f1c74ea4920a4ce4b3740e30.png";
 
+/* Small gold tag that marks the retail shop in the menu */
+function NewBadge({ text }: { text: string }) {
+  return (
+    <span className="ml-1.5 align-[2px] inline-block bg-gold text-pack rounded-full px-2 py-0.5 text-[11px] leading-4 font-bold tracking-[0.02em]">
+      {text}
+    </span>
+  );
+}
+
 export function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -26,12 +35,13 @@ export function Navbar() {
     { label: "Home",    to: "/" },
     { label: "About",   to: "/about" },
     { label: "Service", to: "/service" },
+    { label: "Shop",    to: "/shop", badge: "New" },
     { label: "Contact", to: "/contact" },
   ];
 
   const isActive = (to: string) => {
     if (to === "/") return pathname === "/";
-    return pathname === to;
+    return pathname === to || pathname.startsWith(to + "/");
   };
 
   // At the top of Home the bar sits on the hero video, so the logo and links turn white
@@ -55,7 +65,7 @@ export function Navbar() {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden lg:flex items-center gap-9">
+        <nav className="hidden lg:flex items-center gap-7 xl:gap-9">
           {links.map((l) => (
             <Link
               key={l.label}
@@ -69,6 +79,7 @@ export function Navbar() {
               ].join(" ")}
             >
               {l.label}
+              {l.badge && <NewBadge text={l.badge} />}
               {isActive(l.to) && (
                 <motion.span
                   layoutId="nav-underline"
@@ -127,6 +138,7 @@ export function Navbar() {
                   ].join(" ")}
                 >
                   {l.label}
+                  {l.badge && <NewBadge text={l.badge} />}
                 </Link>
               ))}
               <Link href="/contact" className={`${primaryBtn} mt-6`}>

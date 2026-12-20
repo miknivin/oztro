@@ -1,92 +1,143 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { LoaderCircle } from "lucide-react";
 import svgPaths from "../../imports/Service-1/svg-yea6q3n5is";
 import imgBgImport from "../../imports/Service-1/20c995e05f4af85773a76fa4bb2f523b14d8726b.png";
 
 const imgBg = typeof imgBgImport === "string" ? imgBgImport : imgBgImport.src;
 import { FadeUp, FadeLeft, FadeRight, Stagger, StaggerItem } from "./animations";
 import { Eyebrow, IconTile, card, primaryBtn, secondaryBtn } from "./section";
-
-/* ── Reusable labelled field wrapper ────────────────────────── */
-function Field({ label, className = "", children }: { label: string; className?: string; children: React.ReactNode }) {
-  return (
-    <label className={`flex flex-col gap-2 ${className}`}>
-      <span className="font-semibold text-ink text-[14px] leading-5">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-const inputCls =
-  "w-full bg-mist border border-line rounded-[12px] px-4 py-3 font-normal text-ink text-[16px] leading-6 placeholder-subtle outline-none focus:border-brand focus:bg-white focus:ring-4 focus:ring-brand/10 transition-colors";
+import { Field, FormAlert, Honeypot, SentPanel, emailError, honeypotValue, inputCls, useForm, type Errors } from "./form";
+import { sendEnquiry } from "../../data/enquiries";
+import { addressText, business, hoursText, telHref, whatsappHref } from "../../data/business";
+import Link from "next/link";
 
 /* ── Contact form section ───────────────────────────────────── */
-function EnquiryForm() {
-  const [form, setForm] = useState({
-    name: "", company: "", email: "", country: "", product: "", message: "",
-  });
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    setForm(prev => ({ ...prev, [k]: e.target.value }));
+type ContactForm = { name: string; company: string; email: string; country: string; product: string; message: string };
 
-  const handleSubmit = (e: React.FormEvent) => {
+const contactOrder: (keyof ContactForm)[] = ["name", "company", "email", "country", "product", "message"];
+
+function validateContact(f: ContactForm): Errors<ContactForm> {
+  const e: Errors<ContactForm> = {};
+  if (f.name.trim().length < 2) e.name = "Enter your full name";
+  e.email = emailError(f.email);
+  if (!f.message.trim()) e.message = "Tell us what you need";
+  return e;
+}
+
+function EnquiryForm() {
+  const { form, bind, errorFor: err, check, reset } = useForm<ContactForm>(
+    { name: "", company: "", email: "", country: "", product: "", message: "" },
+    validateContact,
+    contactOrder,
+    "contact",
+  );
+
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /* null until sent; then holds the admin panel's reference, if it gave one */
+  const [sent, setSent] = useState<{ reference?: string } | null>(null);
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const subject = encodeURIComponent(
-      `Trade Enquiry from ${form.name}${form.company ? " – " + form.company : ""}`
-    );
-    const body = encodeURIComponent(
-      `Full Name: ${form.name}\n` +
-      `Company: ${form.company}\n` +
-      `Email: ${form.email}\n` +
-      `Country: ${form.country}\n` +
-      `Product Requirement: ${form.product}\n\n` +
-      `Message:\n${form.message}`
-    );
-    window.location.href = `mailto:ozttroexport@gmail.com?subject=${subject}&body=${body}`;
+    if (sending || !check()) return;
+    const website = honeypotValue(e.currentTarget);
+    setSending(true);
+    setError(null);
+    const result = await sendEnquiry({
+      type: "general",
+      name: form.name.trim(),
+      company: form.company.trim(),
+      email: form.email.trim(),
+      country: form.country.trim(),
+      productRequirement: form.product.trim(),
+      message: form.message.trim(),
+      source: window.location.origin + window.location.pathname,
+      website,
+    });
+    setSending(false);
+    if (result.ok) setSent({ reference: result.reference });
+    else setError(result.error);
   };
+
+  const cardCls = "scroll-mt-[100px] bg-white border border-line rounded-[20px] p-5 py-6 sm:p-8 flex flex-col flex-1";
+
+  if (sent) {
+    return (
+      <FadeLeft className="flex flex-col">
+        <div id="enquiry" className={`${cardCls} justify-center`}>
+          <SentPanel
+            title="Enquiry sent"
+            text="Thank you. Our trade specialists will get back to you within 4 hours."
+            reference={sent.reference}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                reset();
+                setSent(null);
+              }}
+              className={`${secondaryBtn} mt-7`}
+            >
+              Send another enquiry
+            </button>
+          </SentPanel>
+        </div>
+      </FadeLeft>
+    );
+  }
 
   return (
     <FadeLeft className="flex flex-col">
       {/* Form — stretches so its card ends level with the info column */}
-      <form id="enquiry" className="scroll-mt-[100px] bg-white border border-line rounded-[20px] p-5 py-6 sm:p-8 flex flex-col flex-1 gap-5" onSubmit={handleSubmit}>
+      <form id="enquiry" noValidate aria-busy={sending} className={`${cardCls} relative gap-5`} onSubmit={handleSubmit}>
+        <Honeypot />
         {/* Row 1 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-5">
-          <Field label="Full Name">
-            <input className={inputCls} placeholder="John Doe" value={form.name} onChange={set("name")} />
+          <Field id="contact-name" label="Full Name" required error={err("name")}>
+            <input {...bind("name")} autoComplete="name" aria-required className={inputCls(!!err("name"))} placeholder="John Doe" />
           </Field>
-          <Field label="Company Name">
-            <input className={inputCls} placeholder="Global Trade Inc." value={form.company} onChange={set("company")} />
+          <Field id="contact-company" label="Company Name">
+            <input {...bind("company")} autoComplete="organization" className={inputCls()} placeholder="Global Trade Inc." />
           </Field>
         </div>
 
         {/* Row 2 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-5">
-          <Field label="Email Address">
-            <input type="email" className={inputCls} placeholder="john@company.com" value={form.email} onChange={set("email")} />
+          <Field id="contact-email" label="Email Address" required error={err("email")}>
+            <input {...bind("email")} type="email" inputMode="email" autoComplete="email" aria-required className={inputCls(!!err("email"))} placeholder="john@company.com" />
           </Field>
-          <Field label="Country">
-            <input className={inputCls} placeholder="e.g. United Kingdom" value={form.country} onChange={set("country")} />
+          <Field id="contact-country" label="Country">
+            <input {...bind("country")} autoComplete="country-name" className={inputCls()} placeholder="e.g. United Kingdom" />
           </Field>
         </div>
 
         {/* Product requirement */}
-        <Field label="Product Requirement">
-          <input className={inputCls} placeholder="e.g. Bulk Green Cardamom 8mm" value={form.product} onChange={set("product")} />
+        <Field id="contact-product" label="Product Requirement">
+          <input {...bind("product")} className={inputCls()} placeholder="e.g. Bulk Green Cardamom 8mm" />
         </Field>
 
         {/* Message */}
-        <Field label="Message" className="flex-1">
+        <Field id="contact-message" label="Message" required error={err("message")} className="flex-1">
           <textarea
-            className={inputCls + " min-h-[132px] flex-1 resize-y"}
+            {...bind("message")}
+            aria-required
+            className={`${inputCls(!!err("message"))} min-h-[132px] flex-1 resize-y`}
             placeholder="Detail your specific export needs..."
-            value={form.message}
-            onChange={set("message")}
           />
         </Field>
 
+        {error && <FormAlert>{error}</FormAlert>}
+
         {/* Submit */}
-        <button type="submit" className={`${primaryBtn} w-full sm:w-fit sm:px-10`}>
-          Send Enquiry
+        <button
+          type="submit"
+          disabled={sending}
+          className={`${primaryBtn} w-full sm:w-fit sm:px-10 gap-2 disabled:opacity-75 disabled:cursor-wait`}
+        >
+          {sending && <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" aria-hidden />}
+          {sending ? "Sending…" : "Send Enquiry"}
         </button>
       </form>
     </FadeLeft>
@@ -94,23 +145,42 @@ function EnquiryForm() {
 }
 
 /* ── Contact info cards ─────────────────────────────────────── */
-function InfoCard({ d, vw, label, value }: { d: string; vw: string; label: string; value: string }) {
+type Info = { d: string; vw: string; label: string; value: string; href?: string };
+
+function InfoCard({ d, vw, label, value, href }: Info) {
   return (
     <div className={`${card} h-full p-5 md:p-6 flex items-center sm:flex-col sm:items-start lg:flex-row lg:items-center xl:flex-col xl:items-start gap-4`}>
       <IconTile d={d} vw={vw} />
       <div className="min-w-0">
         <p className="font-semibold text-subtle text-[12px] leading-5 tracking-[0.04em]">{label}</p>
-        <p className="font-bold text-ink text-[16px] md:text-[17px] tracking-[-0.01em] leading-6 break-words">{value}</p>
+        <p className="font-bold text-ink text-[16px] md:text-[17px] tracking-[-0.01em] leading-6 break-words">
+          {href ? (
+            <a
+              href={href}
+              {...(href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              className="hover:text-brand transition-colors"
+            >
+              {value}
+            </a>
+          ) : (
+            value
+          )}
+        </p>
       </div>
     </div>
   );
 }
 
-const infoCards = [
-  { d: svgPaths.p2b19980, vw: "0 0 25 20", label: "EMAIL INQUIRY", value: "ozttroexport@gmail.com" },
-  { d: svgPaths.p297b0200, vw: "0 0 22.5 22.5", label: "GLOBAL OPERATIONS", value: "+91 9876 543 210" },
-  { d: svgPaths.p682b940, vw: "0 0 20 25", label: "HEADQUARTERS", value: "Kerala, India" },
-  { d: svgPaths.p126cb000, vw: "0 0 25 25", label: "INSTANT SUPPORT", value: "WhatsApp Support" },
+/* Phone and WhatsApp appear once their numbers are set in business.ts */
+const infoCards: Info[] = [
+  { d: svgPaths.p2b19980, vw: "0 0 25 20", label: "EMAIL INQUIRY", value: business.email, href: `mailto:${business.email}` },
+  ...(business.phone
+    ? [{ d: svgPaths.p297b0200, vw: "0 0 22.5 22.5", label: "CALL US", value: business.phone, href: telHref(business.phone) }]
+    : []),
+  { d: svgPaths.p682b940, vw: "0 0 20 25", label: "HEADQUARTERS", value: `${business.address.city}, ${business.address.state}, India` },
+  ...(business.whatsapp
+    ? [{ d: svgPaths.p126cb000, vw: "0 0 25 25", label: "INSTANT SUPPORT", value: "Chat on WhatsApp", href: whatsappHref(business.whatsapp) }]
+    : []),
 ];
 
 /* ── HQ detail card ─────────────────────────────────────────── */
@@ -120,7 +190,7 @@ function HQCard() {
       <div>
         <Eyebrow>GLOBAL HEADQUARTERS</Eyebrow>
         <h3 className="font-bold text-ink text-[22px] md:text-[28px] tracking-[-0.025em] leading-[1.25] mt-2 text-balance">
-          OZTTRO Exports Private Limited
+          {business.legalName}
         </h3>
       </div>
 
@@ -128,15 +198,15 @@ function HQCard() {
         {[
           {
             d: svgPaths.p1869180, vw: "0 0 16 20",
-            text: "Building 42A, Export Zone Road, Kochi - 682030, Kerala, India.",
+            text: addressText,
           },
           {
             d: svgPaths.p256e1340, vw: "0 0 20 20",
-            text: "Mon - Sat: 09:00 - 18:00 (IST)",
+            text: hoursText,
           },
           {
             d: svgPaths.p13e73800, vw: "0 0 20 16",
-            text: "ozttroexport@gmail.com",
+            text: business.email,
           },
         ].map((row) => (
           <div key={row.text} className="flex items-start gap-3.5">
@@ -149,7 +219,7 @@ function HQCard() {
       </div>
 
       <a
-        href="https://www.google.com/maps/place/10%C2%B006'42.3%22N+76%C2%B028'35.8%22E/@10.1117487,76.474022,17z/data=!3m1!4b1!4m4!3m3!8m2!3d10.1117487!4d76.4765969!18m1!1e1?entry=ttu&g_ep=EgoyMDI2MDYxMC4wIKXMDSoASAFQAw%3D%3D"
+        href={business.mapsUrl}
         target="_blank"
         rel="noopener noreferrer"
         className={`${secondaryBtn} w-full mt-auto`}
@@ -210,6 +280,12 @@ export function ContactPage() {
             </h1>
             <p className="text-body text-[16px] md:text-[17px] leading-[1.7] mt-4 max-w-[520px]">
               Submit your bulk requirement and our trade specialists will get back to you within 4 hours.
+            </p>
+            <p className="text-subtle text-[15px] leading-6 mt-3 max-w-[560px]">
+              Question about an order you placed? See our{" "}
+              <Link href="/shipping-policy" className="font-semibold text-brand hover:underline">Shipping &amp; Delivery</Link> and{" "}
+              <Link href="/refund-policy" className="font-semibold text-brand hover:underline">Cancellation &amp; Refund</Link>{" "}
+              policies, or email us with your order reference.
             </p>
           </FadeUp>
 

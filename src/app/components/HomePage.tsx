@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { FadeUp, FadeIn, FadeLeft, FadeRight, Stagger, StaggerItem, motion } from "./animations";
 import { Eyebrow, IconTile, Pipeline, card, h2Cls, primaryBtn, secondaryBtn } from "./section";
+import { ProductFeature } from "./ProductFeature";
+import type { Product } from "../../data/products";
 import svgPaths from "../../imports/Home/svg-wn5xcdn5w2";
 
 const heroVideo = "/hero-video.mp4";
@@ -346,11 +348,12 @@ function GlobalTrade() {
 }
 
 /* ── Page root ──────────────────────────────────────────────── */
-export function HomePage() {
+export function HomePage({ featured }: { featured: Product | null }) {
   return (
     <>
       <Hero />
       <PremiumExports />
+      {featured && <ProductFeature product={featured} />}
       <PrecisionTrade />
       <LuxuryExports />
       <ExportPipeline />
