@@ -7,7 +7,8 @@ import { MongoClient, type Db } from "mongodb";
                 needs (see CLAUDE.md).
    MONGODB_DB   optional database name; otherwise the one in the URI.
    The site reads `products`, `settings` and the `media` photo files, and
-   writes `enquiries` and `counters`. Their shape is set by the admin panel's models.
+   writes `enquiries`, `counters`, `orders` and `users`. Their shape is set by
+   the admin panel's models.
 
    One client per server process. It is kept on globalThis so dev reloads
    and warm serverless calls reuse it instead of opening new connections. */
@@ -16,9 +17,10 @@ const store = globalThis as typeof globalThis & { ozttroMongo?: Promise<MongoCli
 
 export const hasDatabase = () => !!process.env.MONGODB_URI?.trim();
 
-export async function getDb(): Promise<Db> {
+/* The connected client. Transactions need it: they run on one of its sessions. */
+export function getClient(): Promise<MongoClient> {
   const uri = process.env.MONGODB_URI?.trim();
-  if (!uri) throw new Error("MONGODB_URI must be set: products and enquiries live in MongoDB Atlas.");
+  if (!uri) throw new Error("MONGODB_URI must be set: products, enquiries and orders live in MongoDB Atlas.");
 
   store.ozttroMongo ??= new MongoClient(uri, {
     appName: "ozttro-site",
@@ -31,6 +33,9 @@ export async function getDb(): Promise<Db> {
       store.ozttroMongo = undefined;
       throw err;
     });
+  return store.ozttroMongo;
+}
 
-  return (await store.ozttroMongo).db(process.env.MONGODB_DB?.trim() || undefined);
+export async function getDb(): Promise<Db> {
+  return (await getClient()).db(process.env.MONGODB_DB?.trim() || undefined);
 }

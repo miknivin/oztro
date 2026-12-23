@@ -59,16 +59,12 @@ export function TermsPage() {
             <>
               <ul>
                 <li>All prices are in Indian Rupees (INR).</li>
+                <li>The product price, the shipping charge and the total are shown at checkout before you pay.</li>
                 <li>
-                  The product price, the shipping charge and the total are shown at checkout before you place your order.
-                  Where an amount is shown as “To be confirmed”, we tell you the exact amount before dispatch, and you can
-                  cancel free of charge if you don&apos;t accept it.
+                  You pay online when you order, through our payment partner Razorpay, by card, UPI, net banking or wallet.
+                  Your order is placed once the payment goes through. Online payments are subject to Razorpay&apos;s terms.
+                  We don&apos;t offer Cash on Delivery.
                 </li>
-                <li>
-                  You can pay by Cash on Delivery where we offer it, and online through our payment partner Razorpay where
-                  that option is shown. Online payments are subject to Razorpay&apos;s terms.
-                </li>
-                <li>We may decline Cash on Delivery for particular addresses or orders.</li>
               </ul>
             </>
           ),

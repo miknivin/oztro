@@ -133,15 +133,10 @@ export function RefundPolicy() {
             <>
               <ul>
                 <li>
-                  <strong>Online payments</strong> (card, UPI, net banking or wallet, processed by Razorpay) are refunded
-                  to the same account or card you paid with. We start the refund within{" "}
-                  {p.refundStartBusinessDays} business days of approving it. Banks usually take{" "}
-                  {p.refundCreditBusinessDays} business days to show it in your account.
-                </li>
-                <li>
-                  <strong>Cash on Delivery orders</strong> are refunded by bank transfer or UPI to an account you give us.
-                  We send the refund within {p.refundStartBusinessDays} business days of approving it and receiving your
-                  account details.
+                  Orders are paid online (card, UPI, net banking or wallet, processed by Razorpay), and refunds go back to
+                  the same card or account you paid with. We start the refund within {p.refundStartBusinessDays} business
+                  days of approving it. Banks usually take {p.refundCreditBusinessDays} business days to show it in your
+                  account.
                 </li>
                 <li>Refunds are made in Indian Rupees, for the amount you paid for the affected items, and the shipping charge if the whole order is affected.</li>
               </ul>

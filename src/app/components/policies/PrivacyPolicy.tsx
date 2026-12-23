@@ -103,8 +103,8 @@ export function PrivacyPolicy() {
                   policy;
                 </li>
                 <li>
-                  <strong>service providers</strong> that host our website, database and email, bound to keep it
-                  confidential and use it only for us;
+                  <strong>service providers</strong> that host our website and database and send our emails, bound to keep
+                  it confidential and use it only for us;
                 </li>
                 <li>
                   <strong>for bulk and export orders</strong>, freight forwarders, customs brokers and inspection agencies
@@ -130,7 +130,9 @@ export function PrivacyPolicy() {
               </p>
               <p>
                 We keep your data only as long as we need it for the purposes above. Order and invoice records are kept for
-                as long as Indian tax and accounting laws require. Enquiries are kept while we are in discussion with you
+                as long as Indian tax and accounting laws require. When you order, we also keep a customer record with your
+                contact details and the delivery address you used last, linked to your orders, and update it each time you
+                order. You don&apos;t need an account to order, and there is no password. Enquiries are kept while we are in discussion with you
                 and for a reasonable time afterwards. Newsletter subscriptions are kept until you unsubscribe.
               </p>
             </>

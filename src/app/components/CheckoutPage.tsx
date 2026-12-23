@@ -2,73 +2,46 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Banknote, ChevronRight, CreditCard, ShoppingBag } from "lucide-react";
+import { ChevronRight, CreditCard, ShieldCheck, ShoppingBag } from "lucide-react";
 import { BulkEnquiryButton } from "./BulkEnquiry";
 import { Combobox } from "./Combobox";
-import { EmailHandoff } from "./EmailHandoff";
 import { QtyStepper } from "./QtyStepper";
+import { loadRazorpay, openRazorpay, preloadRazorpay, type RazorpaySuccess } from "./razorpay-checkout";
 import { primaryBtn } from "./section";
-import {
-  Field, PhoneInput, countryOptions, emailError, formatPhone, inputCls, phoneError, useForm, type Errors,
-} from "./form";
+import { Field, FormAlert, PhoneInput, SentPanel, countryOptions, formatPhone, inputCls, useForm } from "./form";
 import { DEFAULT_COUNTRY, getCountry, regions } from "../../data/countries";
 import {
-  MAX_QTY, money, orderMailto, orderRef, orderSubject, orderText, orderTotals,
-  type Order, type PaymentMethod,
+  checkoutErrors, checkoutFields, money, orderTotals, type CheckoutForm, type CheckoutInput, type ConfirmInput,
+  type StartPayment,
 } from "../../data/checkout";
 import { deliveryWindow } from "../../data/business";
-import { copyableEmail } from "../../data/inbox";
 import { formatPrice, type Product } from "../../data/products";
 
-/* ── Form model and validation ─────────────────────────────── */
-type CheckoutForm = {
-  email: string;
-  phone: string;
-  country: string;
-  name: string;
-  company: string;
-  gstin: string;
-  address1: string;
-  address2: string;
-  city: string;
-  state: string;
-  postalCode: string;
-  notes: string;
-};
-
+/* ── Form model ────────────────────────────────────────────── */
 const emptyForm: CheckoutForm = {
   email: "", phone: "", country: DEFAULT_COUNTRY, name: "", company: "", gstin: "", address1: "", address2: "",
   city: "", state: "", postalCode: "", notes: "",
 };
 
-/* Top-to-bottom order of the fields, so focus lands on the first error */
-const fieldOrder: (keyof CheckoutForm)[] = [
-  "email", "phone", "country", "name", "company", "gstin", "address1", "address2", "city", "state", "postalCode", "notes",
-];
+/* ── Talking to /api/orders ────────────────────────────────── */
+type Reply<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
-const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-
-function validate(f: CheckoutForm): Errors<CheckoutForm> {
-  const e: Errors<CheckoutForm> = {};
-  const india = f.country === "IN";
-  const region = regions[f.country];
-
-  e.email = emailError(f.email);
-  e.phone = phoneError(f.country, f.phone);
-  if (!getCountry(f.country)) e.country = "Select your country";
-  if (f.name.trim().length < 2) e.name = "Enter your full name";
-  if (india && f.gstin.trim() && !GSTIN.test(f.gstin.trim().toUpperCase())) e.gstin = "Enter a valid 15-character GSTIN";
-  if (!f.address1.trim()) e.address1 = "Enter your house number and street";
-  if (!f.city.trim()) e.city = "Enter your city";
-  if (region && !f.state) e.state = `Select your ${region.label.toLowerCase()}`;
-
-  const pc = india ? f.postalCode.replace(/\s/g, "") : f.postalCode.trim();
-  if (india && !pc) e.postalCode = "Enter your PIN code";
-  else if (india && !/^[1-9]\d{5}$/.test(pc)) e.postalCode = "Enter a 6-digit PIN code";
-  else if (!india && pc && !/^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/.test(pc)) e.postalCode = "Enter a valid postal code";
-
-  return e;
+async function post<T>(url: string, body: unknown): Promise<Reply<T>> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data) return { ok: true, data: data as T };
+    return { ok: false, status: res.status, error: data?.error ?? "Something went wrong. Please try again." };
+  } catch {
+    return { ok: false, status: 0, error: "We couldn't reach the shop. Check your connection and try again." };
+  }
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/* idle → starting (saving the order) → paying (Razorpay's window is open) → confirming → placed */
+type Stage = "idle" | "starting" | "paying" | "confirming";
+type Placed = { reference: string; email: string; unconfirmed?: boolean };
 
 function Panel({ step, title, children }: { step: number; title: string; children: ReactNode }) {
   const id = useId();
@@ -85,61 +58,36 @@ function Panel({ step, title, children }: { step: number; title: string; childre
   );
 }
 
-/* ── Payment: COD now, online once the Razorpay keys arrive ── */
-function PayOnlineDisabled() {
-  const [show, setShow] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  const tipId = useId();
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
+/* ── Payment: online through Razorpay; there is no Cash on Delivery ── */
+function PaymentInfo({ blocked }: { blocked: string | null }) {
+  if (blocked) {
+    return (
+      <div className="rounded-[14px] border-2 border-line bg-mist px-4 py-4 text-[15px] leading-6 text-body">
+        <p>{blocked}</p>
+        <p className="mt-2">
+          You can still{" "}
+          <Link href="/contact" className="font-semibold text-brand hover:underline">
+            send us an enquiry
+          </Link>{" "}
+          and we&apos;ll get back to you.
+        </p>
+      </div>
+    );
+  }
   return (
-    /* Disabled radios don't receive hover, focus or taps, so the row carries the tooltip */
-    <div
-      tabIndex={0}
-      aria-describedby={tipId}
-      onPointerEnter={(e) => {
-        if (e.pointerType !== "mouse") return;
-        window.clearTimeout(timer.current);
-        setShow(true);
-      }}
-      onPointerLeave={(e) => e.pointerType === "mouse" && setShow(false)}
-      onPointerUp={(e) => {
-        if (e.pointerType === "mouse") return;
-        setShow(true);
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setShow(false), 2500);
-      }}
-      onFocus={() => setShow(true)}
-      onBlur={() => setShow(false)}
-      onKeyDown={(e) => e.key === "Escape" && setShow(false)}
-      className="relative flex items-center gap-4 rounded-[14px] border-2 border-line px-4 py-4 cursor-not-allowed select-none outline-none focus-visible:ring-4 focus-visible:ring-brand/15"
-    >
-      <input
-        type="radio"
-        name="payment"
-        value="online"
-        disabled
-        tabIndex={-1}
-        aria-describedby={tipId}
-        className="size-5 accent-brand cursor-not-allowed"
-      />
-      <span className="flex-1 font-semibold text-subtle text-[16px] leading-6">Pay online</span>
-      <CreditCard className="size-6 text-subtle/70" strokeWidth={1.75} aria-hidden />
-
-      <span
-        role="tooltip"
-        id={tipId}
-        className={[
-          "pointer-events-none absolute z-10 left-1/2 bottom-[calc(100%+10px)] -translate-x-1/2",
-          "w-max max-w-[min(300px,calc(100vw-48px))] text-center",
-          "bg-ink text-white text-[13px] leading-5 font-semibold rounded-[10px] px-3.5 py-2 shadow-[0_10px_28px_-10px_rgba(12,35,80,0.5)]",
-          "transition-[opacity,translate] duration-150 motion-reduce:transition-none",
-          show ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1",
-        ].join(" ")}
-      >
-        Online payment disabled temporarily
-        <span aria-hidden className="absolute left-1/2 top-full -translate-x-1/2 border-[6px] border-transparent border-t-ink" />
-      </span>
+    <div className="flex items-start gap-4 rounded-[14px] border-2 border-brand bg-brand-soft/40 px-4 py-4">
+      <CreditCard className="size-6 text-brand shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden />
+      <div className="flex-1">
+        <p className="font-semibold text-ink text-[16px] leading-6">Pay online</p>
+        <p className="text-body text-[14px] leading-5 mt-1">
+          UPI, cards, net banking or wallets, in Razorpay&apos;s secure payment window. Your order is placed once the payment
+          goes through.
+        </p>
+        <p className="flex items-center gap-1.5 text-subtle text-[13px] leading-5 mt-2">
+          <ShieldCheck className="size-4 shrink-0" strokeWidth={1.9} aria-hidden />
+          We never see your card, UPI or bank details.
+        </p>
+      </div>
     </div>
   );
 }
@@ -155,8 +103,8 @@ function PolicyLink({ href, children }: { href: string; children: ReactNode }) {
 
 /* ── Order summary ─────────────────────────────────────────── */
 function Summary({
-  product, qty, onQty, locked, shippingFee,
-}: { product: Product; qty: number; onQty: (n: number) => void; locked: boolean; shippingFee: number | null }) {
+  product, qty, onQty, locked, shippingFee, maxQty,
+}: { product: Product; qty: number; onQty: (n: number) => void; locked: boolean; shippingFee: number | null; maxQty: number }) {
   const totals = orderTotals(product, qty, shippingFee);
   const img = product.images[0];
   return (
@@ -179,7 +127,7 @@ function Summary({
             {product.price !== null && ` · ${formatPrice(product.price)} each`}
           </p>
           <div className="mt-3">
-            <QtyStepper value={qty} onChange={onQty} max={MAX_QTY} disabled={locked} />
+            <QtyStepper value={qty} onChange={onQty} max={maxQty} disabled={locked} />
           </div>
         </div>
       </div>
@@ -216,41 +164,49 @@ function Summary({
   );
 }
 
-/* ── After placing: the order goes out as an email ─────────── */
-function Placed({ order, onEdit }: { order: Order; onEdit: () => void }) {
+/* ── After paying ──────────────────────────────────────────── */
+function PlacedPanel({ placed }: { placed: Placed }) {
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, []);
 
   return (
     <section className="bg-white border border-line rounded-[20px] p-6 sm:p-8 md:p-10">
-      <EmailHandoff
-        title="Send the email to place your order"
-        what="order"
-        reference={order.ref}
-        href={orderMailto(order)}
-        copyText={copyableEmail(orderSubject(order), orderText(order))}
+      <SentPanel
+        title={placed.unconfirmed ? "Payment received" : "Thank you, your order is placed"}
+        text={
+          placed.unconfirmed
+            ? `Razorpay took your payment, but we couldn't confirm the order on this page. Please don't pay again: we'll confirm your order by email at ${placed.email}. If you don't hear from us within a day, contact us with the reference below.`
+            : `We've received your payment. Razorpay emails you a receipt, and we'll email ${placed.email} when your order is on its way, with the courier's tracking details.`
+        }
+        reference={placed.reference}
       >
-        <button
-          type="button"
-          onClick={onEdit}
-          className="mt-6 text-brand font-semibold text-[15px] leading-6 hover:underline cursor-pointer"
-        >
-          Edit order details
-        </button>
-      </EmailHandoff>
+        <Link href="/shop" className={`${primaryBtn} mt-7`}>
+          Continue shopping
+        </Link>
+      </SentPanel>
     </section>
   );
 }
 
 /* ── Page ──────────────────────────────────────────────────── */
 export function CheckoutPage({
-  product, initialQty, shippingFee,
-}: { product: Product | null; initialQty: number; shippingFee: number | null }) {
+  product, initialQty, shippingFee, maxQty, paymentOn,
+}: {
+  product: Product | null;
+  initialQty: number;
+  shippingFee: number | null;
+  maxQty: number;
+  /* Staff switched online payment on and the site has its Razorpay keys */
+  paymentOn: boolean;
+}) {
   const [qty, setQty] = useState(initialQty);
-  const [payment, setPayment] = useState<PaymentMethod>("cod");
-  const [placed, setPlaced] = useState<Order | null>(null);
-  const f = useForm(emptyForm, validate, fieldOrder, "co");
+  const [stage, setStage] = useState<Stage>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<Placed | null>(null);
+  /* One per page load: paying again with the same details reuses the same order */
+  const attemptId = useRef<string | null>(null);
+  const f = useForm(emptyForm, checkoutErrors, checkoutFields, "co");
 
   if (!product) return <EmptyCheckout />;
   if (!product.inStock) return <EmptyCheckout soldOut={product} />;
@@ -260,41 +216,110 @@ export function CheckoutPage({
   const india = form.country === "IN";
   const region = regions[form.country];
   const totals = orderTotals(product, qty, shippingFee);
+  const busy = stage !== "idle";
+
+  /* Why this product can't be paid for here, if it can't */
+  const blocked = !paymentOn
+    ? "We aren't taking orders online right now."
+    : product.price === null
+      ? "This product's price isn't confirmed yet, so it can't be paid for online."
+      : shippingFee === null
+        ? "The shipping fee isn't confirmed yet, so we can't take payment online."
+        : null;
 
   const changeCountry = (code: string) => {
     f.setForm((v) => (v.country === code ? v : { ...v, country: code, state: "" }));
   };
 
-  const submit = (e: FormEvent) => {
+  /* Razorpay says the payment succeeded: have the server verify it and place the order */
+  const confirm = async (reference: string, r: RazorpaySuccess) => {
+    setStage("confirming");
+    const body: ConfirmInput = {
+      reference,
+      razorpayOrderId: r.razorpay_order_id,
+      razorpayPaymentId: r.razorpay_payment_id,
+      razorpaySignature: r.razorpay_signature,
+    };
+    for (let tries = 0; tries < 3; tries++) {
+      const res = await post<{ reference: string }>("/api/orders/confirm", body);
+      if (res.ok) return setPlaced({ reference, email: form.email.trim() });
+      if (res.status >= 400 && res.status < 500) break;
+      await wait(1500);
+    }
+    /* The money has gone through at Razorpay; the admin's webhook will record it */
+    setPlaced({ reference, email: form.email.trim(), unconfirmed: true });
+  };
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy || blocked || totals.total === null) return;
+    setError(null);
     if (!f.check()) return;
 
-    const c = getCountry(form.country)!;
-    const order: Order = {
-      ref: orderRef(),
-      placedAt: new Date().toISOString(),
-      payment,
-      items: [{ slug: product.slug, name: product.name, netWeight: product.netWeight, qty, unitPrice: product.price }],
-      totals,
-      customer: {
-        email: form.email.trim(),
-        phone: formatPhone(c.code, c.dial, form.phone),
-        name: form.name.trim(),
-        company: form.company.trim(),
-        address1: form.address1.trim(),
-        address2: form.address2.trim(),
-        city: form.city.trim(),
-        state: form.state.trim(),
-        postalCode: india ? form.postalCode.replace(/\s/g, "") : form.postalCode.trim().toUpperCase(),
-        country: c.name,
-        countryCode: c.code,
-        gstin: india ? form.gstin.trim().toUpperCase() : "",
-        notes: form.notes.trim(),
-      },
+    setStage("starting");
+    attemptId.current ??= crypto.randomUUID();
+    const request: CheckoutInput = {
+      productSlug: product.slug,
+      qty,
+      expectedTotal: totals.total,
+      customer: form,
+      attemptId: attemptId.current,
+      source: window.location.href,
     };
-    setPlaced(order);
-    window.location.href = orderMailto(order);
+    const [start] = await Promise.all([post<StartPayment>("/api/orders", request), loadRazorpay().catch(() => {})]);
+    if (!start.ok) {
+      setStage("idle");
+      return setError(start.error);
+    }
+    if (start.data.paid) return setPlaced({ reference: start.data.reference, email: form.email.trim() });
+
+    try {
+      await loadRazorpay();
+    } catch {
+      setStage("idle");
+      return setError("Razorpay's payment window couldn't load. Check your connection and try again.");
+    }
+
+    const { reference, razorpay } = start.data;
+    const c = getCountry(form.country)!;
+    let failure: string | null = null;
+    setStage("paying");
+    openRazorpay(
+      {
+        key: razorpay.keyId,
+        amount: razorpay.amount,
+        currency: razorpay.currency,
+        order_id: razorpay.orderId,
+        name: "OZTTRO",
+        description: `${product.name} × ${qty}`,
+        image: `${window.location.origin}/favicon.png`,
+        prefill: { name: form.name.trim(), email: form.email.trim(), contact: formatPhone(c.code, c.dial, form.phone).replace(/\s/g, "") },
+        notes: { orderRef: reference },
+        theme: { color: "#0062ea" },
+        handler: (r) => void confirm(reference, r),
+        modal: {
+          confirm_close: true,
+          ondismiss: () => {
+            setStage("idle");
+            setError(
+              failure
+                ? `The payment didn't go through: ${failure.replace(/\.?$/, ".")} You haven't been charged. You can try again.`
+                : "Payment cancelled. Your order is placed once the payment goes through.",
+            );
+          },
+        },
+      },
+      (r) => {
+        failure = r.error?.description ?? "the bank declined it";
+      },
+    );
   };
+
+  const payLabel =
+    stage === "starting" ? "Starting payment…"
+    : stage === "paying" ? "Finish paying in the Razorpay window"
+    : stage === "confirming" ? "Confirming your payment…"
+    : `Pay${totals.total !== null ? ` ${formatPrice(totals.total)}` : ""}`;
 
   return (
     <section className="bg-mist pt-[92px] lg:pt-[120px] pb-16 md:pb-24">
@@ -311,180 +336,184 @@ export function CheckoutPage({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start mt-8">
           {/* Summary comes first on small screens, sits on the right on desktop */}
           <aside aria-label="Order summary" className="lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:sticky lg:top-[104px]">
-            <Summary product={product} qty={qty} onQty={setQty} locked={placed !== null} shippingFee={shippingFee} />
+            <Summary
+              product={product}
+              qty={qty}
+              onQty={setQty}
+              locked={busy || placed !== null}
+              shippingFee={shippingFee}
+              maxQty={maxQty}
+            />
           </aside>
 
           {placed ? (
             <div className="max-lg:order-first lg:col-span-7 lg:row-start-1">
-              <Placed order={placed} onEdit={() => setPlaced(null)} />
+              <PlacedPanel placed={placed} />
             </div>
           ) : (
-            <form noValidate onSubmit={submit} className="lg:col-span-7 lg:row-start-1 flex flex-col gap-6">
-              <Panel step={1} title="Contact">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
-                  <Field id="co-email" label="Email address" required error={err("email")}>
-                    <input
-                      {...bind("email")}
-                      type="email"
-                      inputMode="email"
-                      autoComplete="email"
-                      aria-required
-                      placeholder="name@example.com"
-                      className={inputCls(!!err("email"))}
-                    />
-                  </Field>
-                  <Field id="co-phone" label="Phone number" required error={err("phone")}>
-                    <PhoneInput
-                      {...bind("phone")}
-                      dial={country?.dial ?? "91"}
-                      invalid={!!err("phone")}
-                      aria-required
-                      placeholder={india ? "98765 43210" : "Phone number"}
-                    />
-                  </Field>
-                </div>
-              </Panel>
-
-              <Panel step={2} title="Delivery address">
-                <div className="grid grid-cols-1 sm:grid-cols-6 gap-x-4 gap-y-5">
-                  <Field id="co-country" label="Country / Region" required error={err("country")} className="sm:col-span-6">
-                    <Combobox
-                      id="co-country"
-                      labelId="co-country-label"
-                      value={form.country}
-                      onChange={changeCountry}
-                      options={countryOptions}
-                      placeholder="Select country"
-                      searchPlaceholder="Search countries"
-                      emptyText="No country found"
-                      invalid={!!err("country")}
-                      describedBy={err("country") ? "co-country-error" : undefined}
-                      className={inputCls(!!err("country"))}
-                    />
-                  </Field>
-
-                  <Field id="co-name" label="Full name" required error={err("name")} className="sm:col-span-6">
-                    <input {...bind("name")} autoComplete="name" aria-required className={inputCls(!!err("name"))} />
-                  </Field>
-
-                  <Field id="co-company" label="Company" className={india ? "sm:col-span-3" : "sm:col-span-6"}>
-                    <input {...bind("company")} autoComplete="organization" className={inputCls()} />
-                  </Field>
-                  {india && (
-                    <Field id="co-gstin" label="GSTIN" error={err("gstin")} className="sm:col-span-3">
+            <form noValidate onSubmit={submit} className="lg:col-span-7 lg:row-start-1">
+              {/* Details can't change while a payment is under way */}
+              <fieldset disabled={busy} className="flex flex-col gap-6 min-w-0">
+                <Panel step={1} title="Contact">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
+                    <Field id="co-email" label="Email address" required error={err("email")}>
                       <input
-                        {...bind("gstin")}
-                        autoComplete="off"
-                        autoCapitalize="characters"
-                        spellCheck={false}
-                        maxLength={15}
-                        placeholder="For a GST invoice"
-                        className={`${inputCls(!!err("gstin"))} uppercase placeholder:normal-case`}
+                        {...bind("email")}
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        aria-required
+                        placeholder="name@example.com"
+                        className={inputCls(!!err("email"))}
                       />
                     </Field>
-                  )}
-
-                  <Field id="co-address1" label="Address" required error={err("address1")} className="sm:col-span-6">
-                    <input
-                      {...bind("address1")}
-                      autoComplete="address-line1"
-                      aria-required
-                      placeholder="Flat / house no., building, street"
-                      className={inputCls(!!err("address1"))}
-                    />
-                  </Field>
-                  <Field id="co-address2" label="Area, landmark" className="sm:col-span-6">
-                    <input
-                      {...bind("address2")}
-                      autoComplete="address-line2"
-                      placeholder="Locality, area or nearby landmark"
-                      className={inputCls()}
-                    />
-                  </Field>
-
-                  <Field id="co-city" label="City" required error={err("city")} className="sm:col-span-2">
-                    <input {...bind("city")} autoComplete="address-level2" aria-required className={inputCls(!!err("city"))} />
-                  </Field>
-
-                  {region ? (
-                    <Field id="co-state" label={region.label} required error={err("state")} className="sm:col-span-2">
-                      <Combobox
-                        id="co-state"
-                        labelId="co-state-label"
-                        value={form.state}
-                        onChange={(v) => f.set("state", v)}
-                        options={region.options.map((o) => ({ value: o, label: o }))}
-                        placeholder="Select"
-                        searchPlaceholder={`Search ${region.label.toLowerCase()}s`}
-                        emptyText={`No ${region.label.toLowerCase()} found`}
-                        invalid={!!err("state")}
-                        describedBy={err("state") ? "co-state-error" : undefined}
-                        className={inputCls(!!err("state"))}
+                    <Field id="co-phone" label="Phone number" required error={err("phone")}>
+                      <PhoneInput
+                        {...bind("phone")}
+                        dial={country?.dial ?? "91"}
+                        invalid={!!err("phone")}
+                        aria-required
+                        placeholder={india ? "98765 43210" : "Phone number"}
                       />
                     </Field>
-                  ) : (
-                    <Field id="co-state" label="State / Province" className="sm:col-span-2">
-                      <input {...bind("state")} autoComplete="address-level1" className={inputCls()} />
-                    </Field>
-                  )}
-
-                  <Field
-                    id="co-postalCode"
-                    label={india ? "PIN code" : "Postal code"}
-                    required={india}
-                    error={err("postalCode")}
-                    className="sm:col-span-2"
-                  >
-                    <input
-                      {...bind("postalCode")}
-                      autoComplete="postal-code"
-                      inputMode={india ? "numeric" : "text"}
-                      maxLength={india ? 7 : 10}
-                      aria-required={india || undefined}
-                      className={inputCls(!!err("postalCode"))}
-                    />
-                  </Field>
-
-                  <Field id="co-notes" label="Delivery instructions" className="sm:col-span-6">
-                    <textarea
-                      {...bind("notes")}
-                      rows={3}
-                      placeholder="Best time to deliver, gate code, etc."
-                      className={`${inputCls()} min-h-[96px] resize-y`}
-                    />
-                  </Field>
-                </div>
-              </Panel>
-
-              <Panel step={3} title="Payment">
-                <fieldset>
-                  <legend className="sr-only">Payment method</legend>
-                  <div className="flex flex-col gap-3">
-                    <label className="flex items-center gap-4 rounded-[14px] border-2 border-brand bg-brand-soft/40 px-4 py-4 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="payment"
-                        value="cod"
-                        checked={payment === "cod"}
-                        onChange={() => setPayment("cod")}
-                        className="size-5 accent-brand cursor-pointer"
-                      />
-                      <span className="flex-1 font-semibold text-ink text-[16px] leading-6">Cash on Delivery</span>
-                      <Banknote className="size-6 text-brand" strokeWidth={1.75} aria-hidden />
-                    </label>
-                    <PayOnlineDisabled />
                   </div>
-                </fieldset>
-              </Panel>
+                </Panel>
 
-              <button type="submit" className={`${primaryBtn} w-full h-14`}>
-                Place order{totals.total !== null && ` · ${formatPrice(totals.total)}`}
-              </button>
-              <p className="-mt-2 text-center text-[14px] leading-5 text-subtle">
-                By placing this order you agree to our{" "}
-                <PolicyLink href="/terms">Terms &amp; Conditions</PolicyLink> and{" "}
-                <PolicyLink href="/refund-policy">Cancellation &amp; Refund Policy</PolicyLink>.
-              </p>
+                <Panel step={2} title="Delivery address">
+                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-x-4 gap-y-5">
+                    <Field id="co-country" label="Country / Region" required error={err("country")} className="sm:col-span-6">
+                      <Combobox
+                        id="co-country"
+                        labelId="co-country-label"
+                        value={form.country}
+                        onChange={changeCountry}
+                        options={countryOptions}
+                        placeholder="Select country"
+                        searchPlaceholder="Search countries"
+                        emptyText="No country found"
+                        invalid={!!err("country")}
+                        describedBy={err("country") ? "co-country-error" : undefined}
+                        className={inputCls(!!err("country"))}
+                      />
+                    </Field>
+
+                    <Field id="co-name" label="Full name" required error={err("name")} className="sm:col-span-6">
+                      <input {...bind("name")} autoComplete="name" aria-required className={inputCls(!!err("name"))} />
+                    </Field>
+
+                    <Field id="co-company" label="Company" optional className={india ? "sm:col-span-3" : "sm:col-span-6"}>
+                      <input {...bind("company")} autoComplete="organization" className={inputCls()} />
+                    </Field>
+                    {india && (
+                      <Field id="co-gstin" label="GSTIN" optional error={err("gstin")} className="sm:col-span-3">
+                        <input
+                          {...bind("gstin")}
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          maxLength={15}
+                          placeholder="For a GST invoice"
+                          className={`${inputCls(!!err("gstin"))} uppercase placeholder:normal-case`}
+                        />
+                      </Field>
+                    )}
+
+                    <Field id="co-address1" label="Address" required error={err("address1")} className="sm:col-span-6">
+                      <input
+                        {...bind("address1")}
+                        autoComplete="address-line1"
+                        aria-required
+                        placeholder="Flat / house no., building, street"
+                        className={inputCls(!!err("address1"))}
+                      />
+                    </Field>
+                    <Field id="co-address2" label="Area, landmark" className="sm:col-span-6">
+                      <input
+                        {...bind("address2")}
+                        autoComplete="address-line2"
+                        placeholder="Locality, area or nearby landmark"
+                        className={inputCls()}
+                      />
+                    </Field>
+
+                    <Field id="co-city" label="City" required error={err("city")} className="sm:col-span-2">
+                      <input {...bind("city")} autoComplete="address-level2" aria-required className={inputCls(!!err("city"))} />
+                    </Field>
+
+                    {region ? (
+                      <Field id="co-state" label={region.label} required error={err("state")} className="sm:col-span-2">
+                        <Combobox
+                          id="co-state"
+                          labelId="co-state-label"
+                          value={form.state}
+                          onChange={(v) => f.set("state", v)}
+                          options={region.options.map((o) => ({ value: o, label: o }))}
+                          placeholder="Select"
+                          searchPlaceholder={`Search ${region.label.toLowerCase()}s`}
+                          emptyText={`No ${region.label.toLowerCase()} found`}
+                          invalid={!!err("state")}
+                          describedBy={err("state") ? "co-state-error" : undefined}
+                          className={inputCls(!!err("state"))}
+                        />
+                      </Field>
+                    ) : (
+                      <Field id="co-state" label="State / Province" className="sm:col-span-2">
+                        <input {...bind("state")} autoComplete="address-level1" className={inputCls()} />
+                      </Field>
+                    )}
+
+                    <Field
+                      id="co-postalCode"
+                      label={india ? "PIN code" : "Postal code"}
+                      required={india}
+                      error={err("postalCode")}
+                      className="sm:col-span-2"
+                    >
+                      <input
+                        {...bind("postalCode")}
+                        autoComplete="postal-code"
+                        inputMode={india ? "numeric" : "text"}
+                        maxLength={india ? 7 : 10}
+                        aria-required={india || undefined}
+                        className={inputCls(!!err("postalCode"))}
+                      />
+                    </Field>
+
+                    <Field id="co-notes" label="Delivery instructions" className="sm:col-span-6">
+                      <textarea
+                        {...bind("notes")}
+                        rows={3}
+                        placeholder="Best time to deliver, gate code, etc."
+                        className={`${inputCls()} min-h-[96px] resize-y`}
+                      />
+                    </Field>
+                  </div>
+                </Panel>
+
+                <Panel step={3} title="Payment">
+                  <PaymentInfo blocked={blocked} />
+                </Panel>
+              </fieldset>
+
+              <div className="flex flex-col gap-4 mt-6">
+                {error && <FormAlert>{error}</FormAlert>}
+                <button
+                  type="submit"
+                  disabled={busy || blocked !== null}
+                  aria-busy={busy || undefined}
+                  onPointerEnter={blocked ? undefined : preloadRazorpay}
+                  onFocus={blocked ? undefined : preloadRazorpay}
+                  onTouchStart={blocked ? undefined : preloadRazorpay}
+                  className={`${primaryBtn} w-full h-14 disabled:opacity-60 disabled:cursor-not-allowed`}
+                >
+                  {payLabel}
+                </button>
+                <p className="text-center text-[14px] leading-5 text-subtle">
+                  By paying you agree to our{" "}
+                  <PolicyLink href="/terms">Terms &amp; Conditions</PolicyLink> and{" "}
+                  <PolicyLink href="/refund-policy">Cancellation &amp; Refund Policy</PolicyLink>.
+                </p>
+              </div>
             </form>
           )}
         </div>

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Marketing site and small retail shop for OZTTRO, a spice exporter in Kerala, India. Built with Next.js 15 (App Router), React 18 and Tailwind CSS v4, and deployed on Vercel. **Every push to `main` deploys the live site.** The repo started as a Figma Make export and was later redesigned by hand.
 
-A **separate admin panel web app** (`oztro-admin`, a sibling folder and separate repo) is where staff manage enquiries, orders, products and payments. **Both apps use the same MongoDB Atlas database.** This site reads products and photos from it and saves enquiries into it directly, so it doesn't depend on the admin app being up. The only call between the apps is the admin asking this site to refresh its cache. See [plan.md](plan.md) for the phases and the open items.
+A **separate admin panel web app** (`oztro-admin`, a sibling folder and separate repo) is where staff manage enquiries, orders, products and payments. **Both apps use the same MongoDB Atlas database.** This site reads products and photos from it and saves enquiries, orders, users and payments into it directly, so it doesn't depend on the admin app being up. It also receives Razorpay's webhook. The only call between the apps is the admin asking this site to refresh its cache. See [plan.md](plan.md) for the phases and the open items.
 
 ## Commands
 
@@ -30,6 +30,7 @@ There is no test suite. `npm run lint` (`next lint`) does nothing useful because
 - API routes:
   - `/api/enquiries` saves enquiries.
   - `/api/media/<id>-<width>.webp` serves photos uploaded in the admin from GridFS, with a one-year immutable cache.
+  - `/api/orders` starts a payment and `/api/orders/confirm` confirms it. `/api/webhooks/razorpay` receives Razorpay's webhook (see "Orders and payment" below).
   - `/api/revalidate` is called by the admin panel with `Authorization: Bearer {REVALIDATE_SECRET}` and `{ "tags": [...] }` after a product changes.
 
 ### The database (shared with the admin panel)
@@ -37,8 +38,10 @@ There is no test suite. `npm run lint` (`next lint`) does nothing useful because
   - `products`: read only. Live products have `status: "active"`. See `oztro-admin/src/models/Product.ts`.
   - `settings`: read only. `src/lib/settings.ts` reads `shippingFee` from the `_id: "site"` document: `null` shows "To be confirmed", `0` shows "Free". It is cached under the `settings` tag, which the admin refreshes after a save, with a one-hour fallback. See `oztro-admin/src/models/Settings.ts`.
   - `media.files` / `media.chunks` (GridFS bucket `media`): read only. Uploads are named `<id>-320/640/1200.webp`.
+  - `orders` and `users`: `src/lib/order-store.ts` writes them, mirroring the admin's `Order` and `User` models, `createOrder()` pricing and `newOrderReference()` (`OZT-YYMMDD-XXXX`, India date). A new checkout saves the user and the order **in one transaction**, which needs a replica set: Atlas is one; a plain local `mongod` isn't.
+  - `payments`: `src/lib/razorpay-webhook.ts` writes them from Razorpay's webhook, mirroring the admin's `Payment` model. Staff see them on the admin's Payments page.
   - `enquiries` and `counters`: `src/lib/enquiry-store.ts` writes them. It mirrors the admin's `createEnquiry()` (the 10-minute duplicate check and lower-case email), `nextEnquiryReference()` (`ENQ-1001…`) and the `Enquiry` model's fields and defaults. When those change in the admin, change this file too.
-- The site never touches the other collections: staff logins, orders, payments or subscribers. Give it its own Atlas database user, limited to `find` on `products`, `settings`, `media.files` and `media.chunks`, `find`/`insert` on `enquiries`, and `find`/`insert`/`update` on `counters`. Then a leaked site key can't read customer orders or staff logins.
+- The site never touches the other collections: staff logins, sign-in codes or subscribers. Give it its own Atlas database user, limited to `find` on `products`, `settings`, `media.files` and `media.chunks`, `find`/`insert` on `enquiries`, and `find`/`insert`/`update` on `counters`, `orders`, `users` and `payments`. Then a leaked site key can't read staff logins.
 
 ### Products
 - `src/lib/catalogue.ts` (server-only) reads the live products with `unstable_cache` under the `products` tag, with a one-hour fallback refresh. If the database is down, pages keep the last copy. With no copy at all, the page or build fails loudly. It drops any record without a valid slug, name or photo, so one bad record can't crash the shop.
@@ -49,7 +52,7 @@ There is no test suite. `npm run lint` (`next lint`) does nothing useful because
   - `inStock: false` (set by staff) replaces "Buy now" with an out-of-stock note, and checkout refuses the product.
 
 ### `src/data/` — shared types and rules
-- `checkout.ts` holds the `Order` type, `orderTotals()` and `MAX_QTY`. The checkout page loads the shipping fee from the database (`getShopSettings()`) and passes it in.
+- `checkout.ts` holds the checkout form's rules (`checkoutErrors()`, shared by the browser and `/api/orders`), `parseCheckout()`/`parseConfirm()` for the API routes, `orderTotals()` and `MAX_QTY` (the default limit, quoted in the Terms). The checkout page loads the shipping fee, the live per-order limit and the online-payment switch from the database (`getShopSettings()`) and passes them in.
 - `enquiries.ts` defines four things:
   - `BulkEnquiry` and `GeneralEnquiry`: a checked enquiry, ready to store.
   - The `*Input` types: what the browser sends.
@@ -66,8 +69,19 @@ There is no test suite. `npm run lint` (`next lint`) does nothing useful because
   - `saveEnquiry()` stores it in MongoDB and returns the `ENQ-` reference, which the customer sees. Staff see the enquiry in the admin panel.
   - Without `MONGODB_URI` the route returns 503. If the database can't be reached, it returns 502. Either way, the forms show an error.
   - `MONGODB_URI` is server-only. Never give it a `NEXT_PUBLIC_` prefix.
-- **Checkout orders** still go out as a pre-filled `mailto:` to the inbox (`inbox.ts`), followed by the `EmailHandoff` confirmation screen. Saving them to the database (`orders`, following the admin's `Order` model and pricing rules) is planned.
-- **Payment:** only Cash on Delivery works. "Pay online" (Razorpay) is deliberately disabled and shows the tooltip "Online payment disabled temporarily", with no helper text. Prices and totals must be computed on the server, never taken from the browser.
+### Orders and payment
+- **Customers pay online through Razorpay when they order. There is no Cash on Delivery.** The checkout is open only when staff tick "Accept orders with online payment" in the admin's Settings *and* `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are set. A product also needs a price, and the shipping fee must be set.
+- The flow (`src/lib/order-store.ts`):
+  1. `POST /api/orders` re-checks the form, reads the price, shipping fee and per-order limit **fresh from the database** (never the page cache), and refuses with 409 if the total differs from what the page showed. It then creates the payment session: a Razorpay order first, then **one transaction** that creates or updates the user (one per email, latest details) and saves the order as `awaiting_payment` with its Razorpay order id. Either both are saved or neither is. A Razorpay order whose transaction failed is never handed to the browser.
+  2. The browser opens Razorpay Checkout (`razorpay-checkout.ts`, script loaded on demand).
+  3. `POST /api/orders/confirm` checks Razorpay's signature (HMAC of `order_id|payment_id` with the key secret), fetches the payment, and moves the order to `placed`.
+- **The same page load with the same details is the same order** (an idempotency key from a per-page `attemptId`). Pressing Pay again reuses the order and its Razorpay order. If that earlier payment did go through, it is recorded instead of charging twice.
+- **Razorpay's webhook comes here**, to `POST /api/webhooks/razorpay` (`src/lib/razorpay-webhook.ts`, secret `RAZORPAY_WEBHOOK_SECRET`). It checks the signature on the raw body, ignores repeated deliveries (`X-Razorpay-Event-Id`), records the payment in `payments` and on the order, and only moves payment states forward. It also moves `awaiting_payment` → `placed`, for customers who close the page before step 3.
+  - **A payment is matched to an order only by its Razorpay order id**, which this server created and stored on the order. Never by the payment's `notes`: the customer's browser can set those.
+  - The webhook and step 3 both make the move with a conditional update, so only one does. **Only the one that moves it emails staff** (`order-alert.ts`, `ORDER_ALERT_EMAIL`). Emails go out in `after()`, once the reply has been sent.
+- **This site sends email through Resend's HTTP API** (`mail.ts`: `RESEND_API_KEY`, `RESEND_FROM_EMAIL` on a domain verified in Resend). **Never the company SMTP server**, which only the admin panel uses. The order email carries the idempotency key `order-alert/<order id>`, so Resend sends it once.
+- Unpaid checkouts stay `awaiting_payment`. The admin lists them only under their own tab.
+- `RAZORPAY_API_URL` and `RESEND_API_URL` point the server at stand-in APIs, for local tests only.
 
 ### Policy pages
 - `/privacy-policy`, `/terms`, `/refund-policy` and `/shipping-policy` exist for Razorpay's website review and Indian consumer law. Each route renders a component from `src/app/components/policies/`, built on `LegalPage.tsx`: a server component, with no motion, that renders sections from data plus the shared `ContactDetails` and `GrievanceOfficer` blocks. `policyLinks` in `business.ts` feeds the footer and the "Other policies" lists.

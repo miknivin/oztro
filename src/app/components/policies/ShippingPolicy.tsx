@@ -48,8 +48,8 @@ export function ShippingPolicy() {
           content: (
             <>
               <p>
-                After you place an order, we check it and confirm it with you by email or phone. We may call to confirm
-                Cash on Delivery orders before we dispatch them. Your order is then packed at our facility in{" "}
+                Your order is placed once your online payment goes through. We then check it and confirm it with you by
+                email or phone, and pack it at our facility in{" "}
                 {business.address.city}, {business.address.state}, and handed to our courier partner.
               </p>
               <p>

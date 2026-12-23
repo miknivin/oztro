@@ -21,8 +21,8 @@ export const inputCls = (invalid = false) => `${control(invalid)} px-4 py-3 plac
 
 /* ── Label + control + error ── */
 export function Field({
-  id, label, required, error, className = "", children,
-}: { id: string; label: string; required?: boolean; error?: string; className?: string; children: ReactNode }) {
+  id, label, required, optional, error, className = "", children,
+}: { id: string; label: string; required?: boolean; optional?: boolean; error?: string; className?: string; children: ReactNode }) {
   return (
     <div className={`flex flex-col gap-2 min-w-0 ${className}`}>
       <label id={`${id}-label`} htmlFor={id} className="font-semibold text-ink text-[14px] leading-5">
@@ -32,6 +32,7 @@ export function Field({
             *
           </span>
         )}
+        {optional && <span className="ml-1 font-normal text-subtle">(optional)</span>}
       </label>
       {children}
       {error && (

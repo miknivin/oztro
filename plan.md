@@ -12,7 +12,7 @@ Status as of 20 December 2026.
   - a product band on Home
   - a Shop link with a "New" badge in the menu
 - **Checkout:**
-  - Cash on Delivery only. "Pay online" is disabled and shows the tooltip "Online payment disabled temporarily".
+  - Online payment through Razorpay; there is no Cash on Delivery. The order and the customer's record are saved together, and staff get an email once it's paid (sections 3.2 and 3.4).
   - Searchable country and state selects, with India as the default.
   - Required fields marked with a red `*`.
 - **Bulk enquiry pop-up,** opened from every "Bulk enquiry" button so buyers stay on the page.
@@ -27,10 +27,10 @@ Scope:
 | Area | What the admin panel does |
 |---|---|
 | Enquiries | Shows the bulk and general enquiries the site saves. Tracks status (for example new, contacted, quoted, closed) and notes. |
-| Orders | Receives checkout orders. Tracks status (placed, confirmed, shipped, delivered, cancelled). |
+| Orders | Shows the orders the site saves. Tracks status (awaiting payment, placed, confirmed, shipped, delivered, cancelled). |
 | Products | Manages the catalogue, prices, availability and images. The site reads them from the database. |
-| Settings | Shipping fee, and where Cash on Delivery is offered. |
-| Payments | Records Razorpay payments once online payment is switched on. |
+| Settings | Shipping fee, per-order limit, and the switch that opens checkout ("Accept orders with online payment"). |
+| Payments | Shows the Razorpay payments the site records from Razorpay's webhook. |
 | Newsletter | Stores subscribers from the footer form. That form isn't connected yet. |
 
 Rules for both sides:
@@ -59,23 +59,13 @@ Staff see it in the admin panel straight away.
 | Database unreachable | 502 | Same message |
 | Spam trap filled in | 200, nothing stored | "Enquiry sent" |
 
-### 3.2 Orders: to build
+### 3.2 Orders and users: done
 
-**Today:** checkout builds an `Order` (`src/data/checkout.ts`) and opens a pre-filled email to ozttroexport@gmail.com. The customer then sees a "Send the email to place your order" screen.
-
-**Decide first:** enquiries now go straight into the database (3.1). Orders can do the same, with the site writing `orders` and copying the admin's pricing rules (`oztro-admin/src/lib/orders.ts`: catalogue price, settings shipping fee, COD countries, retail limit, `OZT-` references). Or they can go through the admin's existing `POST /api/orders`, which already has those rules and is tested. Going direct means two copies of the pricing logic to keep in step.
-
-**Plan (through the admin API):**
-1. Add `POST /api/orders` to this site, built the same way as `/api/enquiries`.
-   - It takes the product slug, quantity, customer details and payment method.
-   - It looks up the price and shipping fee from the catalogue, and builds the `Order` with server-side totals.
-2. The site then sends:
-   ```
-   POST {ADMIN_API_URL}/orders
-   ```
-   The body is an `Order`: `items[]`, `totals`, `payment` (`"cod"` or `"online"`), and a `customer` object with email, phone, name, company, address lines, city, state, postal code, country, GSTIN and notes.
-3. The admin panel creates the order and returns its reference. Decide which side assigns references. Today the site makes `OZT-YYMMDD-XXXX`, but it's cleaner if the admin panel owns them.
-4. Replace the email screen in `CheckoutPage` with a "Order placed" confirmation.
+- Customers pay online when they order; there is no Cash on Delivery. The site writes `orders` and `users` straight into the database (`src/lib/order-store.ts`), following the admin's `Order` and `User` models and its pricing rules: catalogue price, the settings' shipping fee and per-order limit, `OZT-YYMMDD-XXXX` references. Two copies of the pricing logic now exist, so change them together.
+- **A user** is a shop customer made from the checkout details: one per email, updated to the latest details at each checkout. It is not a login. Each order keeps its own copy of the details.
+- **The payment session and the user are created together.** The Razorpay order comes first. Then one database transaction creates or updates the user and saves the order (`awaiting_payment`). Either both are saved or neither is.
+- The order becomes `placed` when the payment is confirmed (3.4), and staff get an email (`ORDER_ALERT_EMAIL`).
+- Checkouts that were never paid stay `awaiting_payment`, listed under their own tab in the admin.
 
 ### 3.3 Products: done
 
@@ -87,18 +77,23 @@ Staff see it in the admin panel straight away.
 - **Images:** the admin makes the 320, 640 and 1200 px 4:5 WebP variants on upload and stores them in GridFS. This site serves them itself at `/api/media/<id>-<width>.webp` with a one-year cache, so `imageSrcSet()` works unchanged. Seeded photos keep their paths in `public/products/`.
 - **Bulk enquiries:** `/api/enquiries` checks the product against the live catalogue.
 
-### 3.4 Online payment (Razorpay): to build once the keys arrive
+### 3.4 Online payment (Razorpay): built, waiting for the keys
 
-1. ~~Publish the policy pages Razorpay asks for.~~ Done: `/privacy-policy`, `/terms`, `/refund-policy`, `/shipping-policy`, plus `/contact` and `/about`, all linked from the footer. Checkout links the terms and refund policy next to "Place order". Before applying, Razorpay also needs:
+1. ~~Publish the policy pages Razorpay asks for.~~ Done: `/privacy-policy`, `/terms`, `/refund-policy`, `/shipping-policy`, plus `/contact` and `/about`, all linked from the footer. Checkout links the terms and refund policy next to the Pay button. Before applying, Razorpay also needs:
    - ~~A visible price on the product page and checkout.~~ Done: ₹1,450 with free shipping, both read from the database.
    - The site live on its domain. Give Razorpay `/shop` as the pricing page.
    - A sample invoice, and the answer "No" to "Is login required?" (the shop has no accounts).
-2. **Payment flow:**
-   - The site's server creates the Razorpay order, using the server-side total and `RAZORPAY_KEY_SECRET`.
-   - The browser opens Razorpay Checkout with the public key id.
-   - The site's server verifies the payment signature.
-   - Razorpay webhooks go to the admin panel, which keeps the payment record.
-3. Switch on "Pay online" in `CheckoutPage`: remove `disabled` and the tooltip.
+2. ~~**Payment flow.**~~ Done:
+   - `POST /api/orders`: the server works out the total from the database and creates the payment session (3.2).
+   - The browser opens Razorpay Checkout with the key id the server sends.
+   - `POST /api/orders/confirm`: the server verifies Razorpay's signature, fetches the payment and places the order.
+   - Razorpay's webhook comes to this site (`/api/webhooks/razorpay`). It records payments and places the order if the customer closed the page first.
+3. **To switch it on:**
+   1. Put the test keys (`rzp_test_…`) in `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, and the Resend settings, here and in Vercel.
+   2. In the Razorpay Dashboard (test mode), add a webhook to `https://www.ozttro.in/api/webhooks/razorpay` with the events `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid` and `refund.processed`. Put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+   3. In the admin's Settings, tick "Accept orders with online payment".
+   4. Pay for an order with Razorpay's test card or UPI. Check it shows as Placed and Paid in the admin, and that the staff email arrives.
+   5. Once Razorpay activates the account, swap in the live keys (`rzp_live_…`) and add the webhook again in live mode.
 
 ## 4. Environment variables
 
@@ -109,28 +104,36 @@ Set these in Vercel → Project → Settings → Environment Variables. For loca
 | `MONGODB_URI` | Site and admin | Site: products and photos (including at build time), enquiries. Use a separate, limited database user for each app. | **Never** |
 | `MONGODB_DB` | Site and admin | Optional, if the database name isn't in the URI | No |
 | `REVALIDATE_SECRET` | Site and admin | Product updates (3.3) | No |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Site | Razorpay Checkout (3.4) | Yes, it's public by design |
-| `RAZORPAY_KEY_SECRET` | Site server | Creating orders and verifying payments (3.4) | **Never** |
-| `RAZORPAY_WEBHOOK_SECRET` | Admin | Razorpay webhooks (3.4) | No |
+| `RAZORPAY_KEY_ID` | Site server | Razorpay orders; sent to the browser to open Razorpay Checkout (3.4) | Yes, it's public by design |
+| `RAZORPAY_KEY_SECRET` | Site server | Creating Razorpay orders and verifying payments (3.4) | **Never** |
+| `RAZORPAY_WEBHOOK_SECRET` | Site server | Checking Razorpay's webhook (3.4) | **Never** |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_FROM_NAME` | Site server | Emails to staff about paid orders, sent through Resend's API. The site never uses the company mail server. | **Never** (the key) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Admin only | The company mail server: the admin's sign-in codes | **Never** |
+| `ORDER_ALERT_EMAIL` | Site server | Who gets the new-order emails (default ozttroexport@gmail.com) | No |
 
 ## 5. Deploying
 
 The live Contact form still sends by email. Once this work is deployed, the site depends on the database, not on the admin app:
 - **The build reads the catalogue.** Without `MONGODB_URI`, or with the database unreachable, the Vercel build fails. This is deliberate: an empty shop never goes live.
 - The Contact form and the bulk enquiry pop-up save into the database. Staff need the admin panel to read them.
+- Checkout saves orders and users into the database, and is closed until the Razorpay keys are set and staff switch on online payment.
 
 **Order:**
 1. In Atlas → Network Access, allow access from anywhere (`0.0.0.0/0`). Vercel has no fixed IP addresses.
 2. In Atlas → Database Access, create a database user for the site with only the rights listed in `CLAUDE.md`.
 3. Set `MONGODB_URI` (with that user) and `REVALIDATE_SECRET` in this project's Vercel settings. Set `SITE_URL` and the same `REVALIDATE_SECRET` in the admin's, so product edits refresh the site.
-4. Deploy this site. Deploy the admin, with a staff login, so staff can read the enquiries.
+4. Verify a sending domain in Resend (auth.ozttro.in is verified; the "From" address must be on it, e.g. orders@auth.ozttro.in). Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, the `RESEND_*` values and `ORDER_ALERT_EMAIL` here. Set the `SMTP_*` values in the admin, for its sign-in codes.
+5. Run the admin's `npm run seed` once against Atlas, so the `users` collection and the new order indexes exist. It adds what's missing and never overwrites.
+6. Deploy this site. Deploy the admin, with a staff login, so staff can read the enquiries and orders.
+7. Add the Razorpay webhook, switch on "Accept orders with online payment" in the admin's Settings, and make a test payment (3.4).
 
 ## 6. Open items
 
 Waiting on the business:
 - [x] Product price: ₹1,450, set in the database on 20 December 2026. Staff can change it in the admin.
-- [x] Shipping fee: free (`0`), set in the database's shop settings on 20 December 2026. Checkout reads it from there, and staff can change it on the admin's Settings page. The retail limit (`MAX_QTY`) and the COD countries are still fixed in the site's code.
-- [ ] Should Cash on Delivery be limited to India? It's currently offered for every country.
+- [x] Shipping fee: free (`0`), set in the database's shop settings on 20 December 2026. Checkout reads it from there, and staff can change it on the admin's Settings page, as they can the per-order limit.
+- [x] Cash on Delivery: not offered. Customers pay online when they order (decided 22 December 2026).
+- [ ] Razorpay keys (test, then live), and the webhook set up in the Razorpay Dashboard (3.4).
 - [ ] Business details in `src/data/business.ts` (used by the Contact page, the footer and every policy):
   - Confirm the legal name. It now says "OZTTRO EXPORT", from the pack. It must match the GST and Razorpay KYC records.
   - Phone and WhatsApp numbers. The placeholders were removed, so the Contact page shows email only until these are set.
@@ -148,7 +151,7 @@ Site fixes:
 ## 7. Phases
 
 1. ~~**Enquiries.**~~ Done. They are saved straight into the database. Set `MONGODB_URI` in Vercel, then deploy this work.
-2. **Orders.** The admin panel accepts `POST /orders`. The site adds `/api/orders` and drops the email step from checkout.
+2. ~~**Orders.**~~ Done. Paid orders and their users are saved straight into the database.
 3. ~~**Products.**~~ Done. The site reads the catalogue from the database and refreshes through `/api/revalidate`.
-4. **Online payment.** Policy pages, Razorpay keys, the payment flow, then switch on "Pay online".
+4. **Online payment.** Built. Waiting for the Razorpay keys, then test it and switch it on in the admin (3.4).
 5. **Newsletter.** Footer signups go to the admin panel.
