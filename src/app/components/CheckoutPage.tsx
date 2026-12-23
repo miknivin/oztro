@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, CreditCard, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ChevronRight, CreditCard, ShoppingBag } from "lucide-react";
 import { BulkEnquiryButton } from "./BulkEnquiry";
 import { Combobox } from "./Combobox";
 import { QtyStepper } from "./QtyStepper";
@@ -75,19 +75,9 @@ function PaymentInfo({ blocked }: { blocked: string | null }) {
     );
   }
   return (
-    <div className="flex items-start gap-4 rounded-[14px] border-2 border-brand bg-brand-soft/40 px-4 py-4">
-      <CreditCard className="size-6 text-brand shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden />
-      <div className="flex-1">
-        <p className="font-semibold text-ink text-[16px] leading-6">Pay online</p>
-        <p className="text-body text-[14px] leading-5 mt-1">
-          UPI, cards, net banking or wallets, in Razorpay&apos;s secure payment window. Your order is placed once the payment
-          goes through.
-        </p>
-        <p className="flex items-center gap-1.5 text-subtle text-[13px] leading-5 mt-2">
-          <ShieldCheck className="size-4 shrink-0" strokeWidth={1.9} aria-hidden />
-          We never see your card, UPI or bank details.
-        </p>
-      </div>
+    <div className="flex items-center gap-4 rounded-[14px] border-2 border-brand bg-brand-soft/40 px-4 py-4">
+      <CreditCard className="size-6 text-brand shrink-0" strokeWidth={1.75} aria-hidden />
+      <p className="font-semibold text-ink text-[16px] leading-6">Pay online</p>
     </div>
   );
 }
