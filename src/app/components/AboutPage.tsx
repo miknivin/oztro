@@ -39,15 +39,6 @@ export function AboutPage() {
                   Our infrastructure is designed for high-volume, precision logistics. From state-of-the-art processing facilities in the heart of spice-growing regions to a sophisticated digital tracking ecosystem, every kilogram of OZTTRO spice is a testament to technological integration and traditional mastery.
                 </p>
               </div>
-
-              <button className="flex items-center gap-4 group cursor-pointer mt-8">
-                <span className="size-12 rounded-full bg-brand text-white flex items-center justify-center shrink-0 group-hover:bg-brand-dark transition-colors">
-                  <svg className="ml-0.5" width="11" height="14" viewBox="0 0 11 14" fill="none" aria-hidden>
-                    <path d={svgPaths.p30eba500} fill="currentColor" />
-                  </svg>
-                </span>
-                <span className="font-bold text-ink text-[14px] leading-5 tracking-[0.03em] group-hover:text-brand transition-colors">SEE THE OPERATIONS FILM</span>
-              </button>
             </FadeRight>
           </div>
 
