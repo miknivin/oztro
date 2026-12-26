@@ -29,3 +29,7 @@ export async function readJsonBody(req: Request, maxChars: number): Promise<Read
     return fail("Invalid request", 400);
   }
 }
+
+/* The visitor's IP, for rate limits. Vercel sets both headers itself. */
+export const clientIp = (req: Request) =>
+  req.headers.get("x-real-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";

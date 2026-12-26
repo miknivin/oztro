@@ -9,6 +9,20 @@ export type ProductImage = {
   alt: string;
 };
 
+/* A YouTube video for the product page, set in the admin panel. The page shows
+   it behind its own cover (served by /api/video-poster), so nothing loads from
+   YouTube until someone presses play. vertical = a YouTube Short. */
+export type ProductVideo = {
+  youtubeId: string;
+  title: string;
+  vertical: boolean;
+};
+
+export const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/* The video's cover, fetched from YouTube by this site's server */
+export const videoPoster = (youtubeId: string, width: 320 | 640 | 1280) => `/api/video-poster/${youtubeId}-${width}.jpg`;
+
 export type IconKey =
   | "leaf" | "hand" | "earth" | "sun" | "shield" | "no-additives"
   | "mountain" | "funnel" | "package";
@@ -34,6 +48,7 @@ export type Product = {
   packedBy: string;
   /* Never empty: the catalogue drops products without a photo */
   images: ProductImage[];
+  video: ProductVideo | null;
 };
 
 /* What the bulk enquiry pop-up needs to list a product */

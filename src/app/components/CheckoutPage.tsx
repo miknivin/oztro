@@ -2,14 +2,17 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, CreditCard, ShoppingBag } from "lucide-react";
+import { ChevronRight, CreditCard, ShoppingBag, UserRound } from "lucide-react";
+import { AddressFields } from "./AddressFields";
 import { BulkEnquiryButton } from "./BulkEnquiry";
-import { Combobox } from "./Combobox";
+import { postJson as post, signOut } from "./post-json";
+import { preloadSignIn, useSignIn } from "./account/SignIn";
 import { QtyStepper } from "./QtyStepper";
 import { loadRazorpay, openRazorpay, preloadRazorpay, type RazorpaySuccess } from "./razorpay-checkout";
-import { primaryBtn } from "./section";
-import { Field, FormAlert, PhoneInput, SentPanel, countryOptions, formatPhone, inputCls, useForm } from "./form";
-import { DEFAULT_COUNTRY, getCountry, regions } from "../../data/countries";
+import { primaryBtn, secondaryBtn } from "./section";
+import { Field, FormAlert, PhoneInput, SentPanel, formatPhone, inputCls, useForm } from "./form";
+import { getCountry } from "../../data/countries";
+import { profileForm, signInHref, type CustomerProfile } from "../../data/account";
 import {
   checkoutErrors, checkoutFields, money, orderTotals, type CheckoutForm, type CheckoutInput, type ConfirmInput,
   type StartPayment,
@@ -17,31 +20,20 @@ import {
 import { deliveryWindow } from "../../data/business";
 import { formatPrice, type Product } from "../../data/products";
 
-/* ── Form model ────────────────────────────────────────────── */
-const emptyForm: CheckoutForm = {
-  email: "", phone: "", country: DEFAULT_COUNTRY, name: "", company: "", gstin: "", address1: "", address2: "",
-  city: "", state: "", postalCode: "", notes: "",
+/* ── Form model: starts from the details saved to the customer's account, if signed in ── */
+const startForm = (c: CustomerProfile | null): CheckoutForm =>
+  c ? { ...profileForm(c), email: c.email, notes: "" } : { ...profileForm(noProfile), email: "", notes: "" };
+
+const noProfile: CustomerProfile = {
+  email: "", name: "", phone: "", company: "", gstin: "",
+  address: { address1: "", address2: "", city: "", state: "", postalCode: "", country: "", countryCode: "" },
 };
-
-/* ── Talking to /api/orders ────────────────────────────────── */
-type Reply<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
-
-async function post<T>(url: string, body: unknown): Promise<Reply<T>> {
-  try {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data) return { ok: true, data: data as T };
-    return { ok: false, status: res.status, error: data?.error ?? "Something went wrong. Please try again." };
-  } catch {
-    return { ok: false, status: 0, error: "We couldn't reach the shop. Check your connection and try again." };
-  }
-}
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* idle → starting (saving the order) → paying (Razorpay's window is open) → confirming → placed */
 type Stage = "idle" | "starting" | "paying" | "confirming";
-type Placed = { reference: string; email: string; unconfirmed?: boolean };
+type Placed = { reference: string; unconfirmed?: boolean };
 
 function Panel({ step, title, children }: { step: number; title: string; children: ReactNode }) {
   const id = useId();
@@ -166,14 +158,19 @@ function PlacedPanel({ placed }: { placed: Placed }) {
         title={placed.unconfirmed ? "Payment received" : "Thank you, your order is placed"}
         text={
           placed.unconfirmed
-            ? `Razorpay took your payment, but we couldn't confirm the order on this page. Please don't pay again: we'll confirm your order by email at ${placed.email}. If you don't hear from us within a day, contact us with the reference below.`
-            : `We've received your payment. Razorpay emails you a receipt, and we'll email ${placed.email} when your order is on its way, with the courier's tracking details.`
+            ? "Razorpay took your payment, but we couldn't confirm the order on this page. Please don't pay again: your order appears in My orders as soon as Razorpay confirms the payment, usually within a few minutes. If it doesn't within a day, contact us with the reference below."
+            : "We've received your payment, and Razorpay emails you a receipt. You can follow your order, and the courier's tracking details once it ships, in My orders."
         }
         reference={placed.reference}
       >
-        <Link href="/shop" className={`${primaryBtn} mt-7`}>
-          Continue shopping
-        </Link>
+        <div className="flex flex-wrap gap-3 mt-7">
+          <Link href={`/account/orders/${placed.reference}`} className={primaryBtn}>
+            View your order
+          </Link>
+          <Link href="/shop" className={secondaryBtn}>
+            Continue shopping
+          </Link>
+        </div>
       </SentPanel>
     </section>
   );
@@ -181,9 +178,11 @@ function PlacedPanel({ placed }: { placed: Placed }) {
 
 /* ── Page ──────────────────────────────────────────────────── */
 export function CheckoutPage({
-  product, initialQty, shippingFee, maxQty, paymentOn,
+  product, customer, initialQty, shippingFee, maxQty, paymentOn,
 }: {
   product: Product | null;
+  /* The signed-in customer, if any. Anyone else fills in the form, then signs in when they press Pay. */
+  customer: CustomerProfile | null;
   initialQty: number;
   shippingFee: number | null;
   maxQty: number;
@@ -191,12 +190,16 @@ export function CheckoutPage({
   paymentOn: boolean;
 }) {
   const [qty, setQty] = useState(initialQty);
+  const openSignIn = useSignIn();
   const [stage, setStage] = useState<Stage>("idle");
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<Placed | null>(null);
   /* One per page load: paying again with the same details reuses the same order */
   const attemptId = useRef<string | null>(null);
-  const f = useForm(emptyForm, checkoutErrors, checkoutFields, "co");
+  const [signingOut, setSigningOut] = useState(false);
+  /* The account this order goes to; null until they sign in */
+  const [signedInAs, setSignedInAs] = useState<string | null>(customer?.email ?? null);
+  const f = useForm(startForm(customer), checkoutErrors, checkoutFields, "co");
 
   if (!product) return <EmptyCheckout />;
   if (!product.inStock) return <EmptyCheckout soldOut={product} />;
@@ -204,7 +207,8 @@ export function CheckoutPage({
   const { form, bind, errorFor: err } = f;
   const country = getCountry(form.country);
   const india = form.country === "IN";
-  const region = regions[form.country];
+  /* Back here after signing in on the sign-in page */
+  const here = () => `${window.location.pathname}${window.location.search}`;
   const totals = orderTotals(product, qty, shippingFee);
   const busy = stage !== "idle";
 
@@ -217,10 +221,6 @@ export function CheckoutPage({
         ? "The shipping fee isn't confirmed yet, so we can't take payment online."
         : null;
 
-  const changeCountry = (code: string) => {
-    f.setForm((v) => (v.country === code ? v : { ...v, country: code, state: "" }));
-  };
-
   /* Razorpay says the payment succeeded: have the server verify it and place the order */
   const confirm = async (reference: string, r: RazorpaySuccess) => {
     setStage("confirming");
@@ -232,36 +232,62 @@ export function CheckoutPage({
     };
     for (let tries = 0; tries < 3; tries++) {
       const res = await post<{ reference: string }>("/api/orders/confirm", body);
-      if (res.ok) return setPlaced({ reference, email: form.email.trim() });
+      if (res.ok) return setPlaced({ reference });
       if (res.status >= 400 && res.status < 500) break;
       await wait(1500);
     }
     /* The money has gone through at Razorpay; the admin's webhook will record it */
-    setPlaced({ reference, email: form.email.trim(), unconfirmed: true });
+    setPlaced({ reference, unconfirmed: true });
   };
 
-  const submit = async (e: FormEvent) => {
+  /* Pay needs a signed-in customer: the pop-up emails a code to the form's email,
+     and once it's entered the payment carries on, with everything filled in kept */
+  const askSignIn = () => {
+    if (!openSignIn) return window.location.assign(signInHref(here()));
+    preloadRazorpay();
+    openSignIn(here(), {
+      email: form.email,
+      onSignedIn: (email) => {
+        setSignedInAs(email);
+        f.set("email", email);
+        void pay(email);
+      },
+    });
+  };
+
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || blocked || totals.total === null) return;
     setError(null);
     if (!f.check()) return;
+    if (!signedInAs) return askSignIn();
+    void pay(signedInAs);
+  };
 
+  /* `email`: the signed-in account's; the server uses that one whatever the form says */
+  const pay = async (email: string) => {
+    if (totals.total === null) return;
     setStage("starting");
     attemptId.current ??= crypto.randomUUID();
     const request: CheckoutInput = {
       productSlug: product.slug,
       qty,
       expectedTotal: totals.total,
-      customer: form,
+      customer: { ...form, email },
       attemptId: attemptId.current,
       source: window.location.href,
     };
     const [start] = await Promise.all([post<StartPayment>("/api/orders", request), loadRazorpay().catch(() => {})]);
     if (!start.ok) {
       setStage("idle");
+      /* Signed out meanwhile (another tab, or 30 days passed): sign in again and carry on */
+      if (start.status === 401) {
+        setSignedInAs(null);
+        return askSignIn();
+      }
       return setError(start.error);
     }
-    if (start.data.paid) return setPlaced({ reference: start.data.reference, email: form.email.trim() });
+    if (start.data.paid) return setPlaced({ reference: start.data.reference });
 
     try {
       await loadRazorpay();
@@ -283,7 +309,7 @@ export function CheckoutPage({
         name: "OZTTRO",
         description: `${product.name} × ${qty}`,
         image: `${window.location.origin}/favicon.png`,
-        prefill: { name: form.name.trim(), email: form.email.trim(), contact: formatPhone(c.code, c.dial, form.phone).replace(/\s/g, "") },
+        prefill: { name: form.name.trim(), email, contact: formatPhone(c.code, c.dial, form.phone).replace(/\s/g, "") },
         notes: { orderRef: reference },
         theme: { color: "#0062ea" },
         handler: (r) => void confirm(reference, r),
@@ -303,6 +329,12 @@ export function CheckoutPage({
         failure = r.error?.description ?? "the bank declined it";
       },
     );
+  };
+
+  /* Heading for the Pay button: load Razorpay, and the sign-in pop-up if it will be needed */
+  const warmUp = () => {
+    preloadRazorpay();
+    if (!signedInAs) preloadSignIn();
   };
 
   const payLabel =
@@ -346,17 +378,58 @@ export function CheckoutPage({
               <fieldset disabled={busy} className="flex flex-col gap-6 min-w-0">
                 <Panel step={1} title="Contact">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
-                    <Field id="co-email" label="Email address" required error={err("email")}>
-                      <input
-                        {...bind("email")}
-                        type="email"
-                        inputMode="email"
-                        autoComplete="email"
-                        aria-required
-                        placeholder="name@example.com"
-                        className={inputCls(!!err("email"))}
-                      />
-                    </Field>
+                    {signedInAs ? (
+                      /* The email is the sign-in, so it can't be changed here */
+                      <div className="flex flex-col gap-2 min-w-0">
+                        <p className="font-semibold text-ink text-[14px] leading-5">Email address</p>
+                        <p className={`${inputCls()} flex items-center gap-2.5 text-body truncate`}>
+                          <UserRound className="size-[18px] shrink-0 text-subtle" aria-hidden />
+                          <span className="truncate">{signedInAs}</span>
+                        </p>
+                        <p className="text-[13px] leading-5 text-subtle">
+                          Signed in.{" "}
+                          <button
+                            type="button"
+                            disabled={signingOut}
+                            onClick={() => {
+                              setSigningOut(true);
+                              /* Back to an empty checkout, so the next person doesn't see these details */
+                              void signOut(here());
+                            }}
+                            className="text-[13px] leading-5 font-semibold text-brand hover:underline cursor-pointer disabled:opacity-60"
+                          >
+                            Not you? Sign out
+                          </button>
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2 min-w-0">
+                        <Field id="co-email" label="Email address" required error={err("email")}>
+                          <input
+                            {...bind("email")}
+                            type="email"
+                            inputMode="email"
+                            autoComplete="email"
+                            aria-required
+                            placeholder="name@example.com"
+                            className={inputCls(!!err("email"))}
+                          />
+                        </Field>
+                        <p className="text-[13px] leading-5 text-subtle">
+                          When you pay, we email you a code to confirm it&apos;s yours. Ordered before?{" "}
+                          {/* Signing in first reloads the page with their saved details */}
+                          <button
+                            type="button"
+                            onPointerEnter={preloadSignIn}
+                            onFocus={preloadSignIn}
+                            onClick={() => (openSignIn ? openSignIn(here()) : window.location.assign(signInHref(here())))}
+                            className="text-[13px] leading-5 font-semibold text-brand hover:underline cursor-pointer"
+                          >
+                            Sign in
+                          </button>
+                        </p>
+                      </div>
+                    )}
                     <Field id="co-phone" label="Phone number" required error={err("phone")}>
                       <PhoneInput
                         {...bind("phone")}
@@ -370,104 +443,9 @@ export function CheckoutPage({
                 </Panel>
 
                 <Panel step={2} title="Delivery address">
+                  <p className="text-[14px] leading-5 text-subtle -mt-2 mb-5">We save these details to your account for next time.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-6 gap-x-4 gap-y-5">
-                    <Field id="co-country" label="Country / Region" required error={err("country")} className="sm:col-span-6">
-                      <Combobox
-                        id="co-country"
-                        labelId="co-country-label"
-                        value={form.country}
-                        onChange={changeCountry}
-                        options={countryOptions}
-                        placeholder="Select country"
-                        searchPlaceholder="Search countries"
-                        emptyText="No country found"
-                        invalid={!!err("country")}
-                        describedBy={err("country") ? "co-country-error" : undefined}
-                        className={inputCls(!!err("country"))}
-                      />
-                    </Field>
-
-                    <Field id="co-name" label="Full name" required error={err("name")} className="sm:col-span-6">
-                      <input {...bind("name")} autoComplete="name" aria-required className={inputCls(!!err("name"))} />
-                    </Field>
-
-                    <Field id="co-company" label="Company" optional className={india ? "sm:col-span-3" : "sm:col-span-6"}>
-                      <input {...bind("company")} autoComplete="organization" className={inputCls()} />
-                    </Field>
-                    {india && (
-                      <Field id="co-gstin" label="GSTIN" optional error={err("gstin")} className="sm:col-span-3">
-                        <input
-                          {...bind("gstin")}
-                          autoComplete="off"
-                          autoCapitalize="characters"
-                          spellCheck={false}
-                          maxLength={15}
-                          placeholder="For a GST invoice"
-                          className={`${inputCls(!!err("gstin"))} uppercase placeholder:normal-case`}
-                        />
-                      </Field>
-                    )}
-
-                    <Field id="co-address1" label="Address" required error={err("address1")} className="sm:col-span-6">
-                      <input
-                        {...bind("address1")}
-                        autoComplete="address-line1"
-                        aria-required
-                        placeholder="Flat / house no., building, street"
-                        className={inputCls(!!err("address1"))}
-                      />
-                    </Field>
-                    <Field id="co-address2" label="Area, landmark" className="sm:col-span-6">
-                      <input
-                        {...bind("address2")}
-                        autoComplete="address-line2"
-                        placeholder="Locality, area or nearby landmark"
-                        className={inputCls()}
-                      />
-                    </Field>
-
-                    <Field id="co-city" label="City" required error={err("city")} className="sm:col-span-2">
-                      <input {...bind("city")} autoComplete="address-level2" aria-required className={inputCls(!!err("city"))} />
-                    </Field>
-
-                    {region ? (
-                      <Field id="co-state" label={region.label} required error={err("state")} className="sm:col-span-2">
-                        <Combobox
-                          id="co-state"
-                          labelId="co-state-label"
-                          value={form.state}
-                          onChange={(v) => f.set("state", v)}
-                          options={region.options.map((o) => ({ value: o, label: o }))}
-                          placeholder="Select"
-                          searchPlaceholder={`Search ${region.label.toLowerCase()}s`}
-                          emptyText={`No ${region.label.toLowerCase()} found`}
-                          invalid={!!err("state")}
-                          describedBy={err("state") ? "co-state-error" : undefined}
-                          className={inputCls(!!err("state"))}
-                        />
-                      </Field>
-                    ) : (
-                      <Field id="co-state" label="State / Province" className="sm:col-span-2">
-                        <input {...bind("state")} autoComplete="address-level1" className={inputCls()} />
-                      </Field>
-                    )}
-
-                    <Field
-                      id="co-postalCode"
-                      label={india ? "PIN code" : "Postal code"}
-                      required={india}
-                      error={err("postalCode")}
-                      className="sm:col-span-2"
-                    >
-                      <input
-                        {...bind("postalCode")}
-                        autoComplete="postal-code"
-                        inputMode={india ? "numeric" : "text"}
-                        maxLength={india ? 7 : 10}
-                        aria-required={india || undefined}
-                        className={inputCls(!!err("postalCode"))}
-                      />
-                    </Field>
+                    <AddressFields f={f} />
 
                     <Field id="co-notes" label="Delivery instructions" className="sm:col-span-6">
                       <textarea
@@ -491,9 +469,9 @@ export function CheckoutPage({
                   type="submit"
                   disabled={busy || blocked !== null}
                   aria-busy={busy || undefined}
-                  onPointerEnter={blocked ? undefined : preloadRazorpay}
-                  onFocus={blocked ? undefined : preloadRazorpay}
-                  onTouchStart={blocked ? undefined : preloadRazorpay}
+                  onPointerEnter={blocked ? undefined : warmUp}
+                  onFocus={blocked ? undefined : warmUp}
+                  onTouchStart={blocked ? undefined : warmUp}
                   className={`${primaryBtn} w-full h-14 disabled:opacity-60 disabled:cursor-not-allowed`}
                 >
                   {payLabel}

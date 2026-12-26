@@ -7,8 +7,9 @@ import { MongoClient, type Db } from "mongodb";
                 needs (see CLAUDE.md).
    MONGODB_DB   optional database name; otherwise the one in the URI.
    The site reads `products`, `settings` and the `media` photo files, and
-   writes `enquiries`, `counters`, `orders` and `users`. Their shape is set by
-   the admin panel's models.
+   writes `enquiries`, `counters`, `orders`, `users`, `payments` and the
+   customer sign-in records (`customercodes`, `customerattempts`). Their shape
+   is set by the admin panel's models.
 
    One client per server process. It is kept on globalThis so dev reloads
    and warm serverless calls reuse it instead of opening new connections. */

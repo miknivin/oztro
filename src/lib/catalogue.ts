@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import type { IconKey, Product, ProductImage, ProductOption } from "@/data/products";
+import { YOUTUBE_ID, type IconKey, type Product, type ProductImage, type ProductOption, type ProductVideo } from "@/data/products";
 import { getDb } from "./db";
 
 /* ── The product catalogue, read from MongoDB ──────────────────
@@ -31,7 +31,8 @@ export const getProducts = unstable_cache(
       return product ? [product] : [];
     });
   },
-  ["catalogue-products"],
+  /* Change the key when Product gains a field, so a copy cached in the old shape isn't served after a deploy */
+  ["catalogue-products-v2"],
   { tags: [PRODUCTS_TAG], revalidate: REFRESH_SECONDS },
 );
 
@@ -65,6 +66,12 @@ function imageBase(i: Raw) {
   return IMAGE_BASE.test(base) ? base : "";
 }
 
+function toVideo(raw: unknown): ProductVideo | null {
+  const v = obj(raw);
+  const youtubeId = str(v.youtubeId);
+  return YOUTUBE_ID.test(youtubeId) ? { youtubeId, title: str(v.title).trim(), vertical: v.vertical === true } : null;
+}
+
 function toProduct(raw: unknown): Product | null {
   const r = obj(raw);
   const slug = str(r.slug);
@@ -96,5 +103,6 @@ function toProduct(raw: unknown): Product | null {
     fssai: str(r.fssai),
     packedBy: str(r.packedBy),
     images,
+    video: toVideo(r.video),
   };
 }

@@ -4,7 +4,9 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
+import { UserRound } from "lucide-react";
 import { primaryBtn } from "./section";
+import { useSignInLink } from "./account/SignIn";
 import imgOzttro from "../../imports/Home/050501e02414c271f1c74ea4920a4ce4b3740e30.png";
 
 /* Small gold tag that marks the retail shop in the menu */
@@ -20,6 +22,9 @@ export function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const pathname = usePathname();
+  /* Signed out, the account links open the sign-in pop-up, then go to My account */
+  const accountLink = useSignInLink("/account");
+  const menuAccountLink = useSignInLink("/account", () => setOpen(false));
 
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 20);
@@ -91,12 +96,26 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="hidden lg:flex items-center justify-self-end gap-7">
+        {/* Between lg and xl there is no room for Explore, which only repeats the Service link */}
+        <div className="hidden lg:flex items-center justify-self-end gap-5 xl:gap-7">
           <Link
             href="/service"
-            className={`py-2 text-[15px] leading-6 font-semibold transition-colors ${overVideo ? "text-white hover:text-white/80" : "text-ink hover:text-brand"}`}
+            className={`max-xl:hidden py-2 text-[15px] leading-6 font-semibold transition-colors ${overVideo ? "text-white hover:text-white/80" : "text-ink hover:text-brand"}`}
           >
             Explore
+          </Link>
+          <Link
+            href="/account"
+            {...accountLink}
+            aria-label="My account"
+            title="My account"
+            aria-current={isActive("/account") ? "page" : undefined}
+            className={[
+              "-mx-2 size-10 rounded-full flex items-center justify-center transition-colors",
+              overVideo ? "text-white hover:bg-white/10" : isActive("/account") ? "text-brand" : "text-ink hover:text-brand",
+            ].join(" ")}
+          >
+            <UserRound className="size-[22px]" strokeWidth={1.9} aria-hidden />
           </Link>
           <Link href="/contact" className={primaryBtn}>
             Global Enquiry
@@ -141,6 +160,18 @@ export function Navbar() {
                   {l.badge && <NewBadge text={l.badge} />}
                 </Link>
               ))}
+              <Link
+                href="/account"
+                {...menuAccountLink}
+                aria-current={isActive("/account") ? "page" : undefined}
+                className={[
+                  "py-4 border-b border-line text-[18px] leading-7 font-semibold transition-colors flex items-center gap-2.5",
+                  isActive("/account") ? "text-brand" : "text-ink",
+                ].join(" ")}
+              >
+                <UserRound className="size-5" strokeWidth={1.9} aria-hidden />
+                My account
+              </Link>
               <Link href="/contact" className={`${primaryBtn} mt-6`}>
                 Global Enquiry
               </Link>

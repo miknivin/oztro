@@ -75,6 +75,11 @@ export function TermsPage() {
           content: (
             <>
               <p>
+                To order, you sign in with your email address: we email you a one-time code, and there is no password.
+                Keep access to your email secure, as anyone who can read it can sign in to your account. You can follow
+                your orders and change your saved details under My account.
+              </p>
+              <p>
                 When you place an order, you are offering to buy the products in it. We check the order and confirm it
                 with you by email or phone. The contract between us begins when we confirm it.
               </p>

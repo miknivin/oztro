@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowUpRight, Clock, MapPin } from "lucide-react";
+import { business } from "../../data/business";
 import { FadeUp, FadeIn, FadeLeft, FadeRight, Stagger, StaggerItem, motion } from "./animations";
 import { Eyebrow, IconTile, Pipeline, card, h2Cls, primaryBtn, secondaryBtn } from "./section";
 import { ProductFeature } from "./ProductFeature";
+import { YouTubeVideo, youtubeWatchUrl } from "./YouTubeVideo";
 import type { Product } from "../../data/products";
 import svgPaths from "../../imports/Home/svg-wn5xcdn5w2";
 
@@ -303,6 +306,96 @@ function Certifications() {
   );
 }
 
+/* ── Office tour (YouTube Short) ────────────────────────────── */
+/* Our own cover image until someone presses play (see YouTubeVideo) */
+const tour = {
+  id: "9k6PIDwF43k",
+  title: "A tour of the new OZTTRO export office",
+  poster: "/home/office-tour",
+};
+
+function OfficeTour() {
+  const iconTile = "bg-brand-soft text-brand rounded-[14px] size-12 flex items-center justify-center shrink-0";
+  return (
+    <section className="bg-mist py-16 md:py-24 overflow-hidden">
+      {/* Phones: heading, video, then the details. Desktop: text on the left, video on the right */}
+      <div className="page-container grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-[1fr_auto_auto_1fr] gap-y-10 lg:gap-y-0 lg:gap-x-16 items-center">
+        <FadeLeft className="lg:col-start-1 lg:row-start-2 max-w-[540px]">
+          <Eyebrow>Inside OZTTRO</Eyebrow>
+          <h2 className={`${h2Cls} mt-3`}>Step inside our new export office</h2>
+          <p className="text-body text-[16px] md:text-[17px] leading-[1.7] mt-4">
+            Take a quick look around the new OZTTRO office in {business.address.city}, {business.address.state}, where our
+            team looks after every order and export enquiry.
+          </p>
+        </FadeLeft>
+
+        <FadeRight className="lg:col-start-2 lg:row-start-1 lg:row-span-4 flex flex-col items-center">
+          <div className="relative isolate w-full flex justify-center">
+            {/* Soft disc behind the frame */}
+            <span aria-hidden className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -z-10 w-[min(100%,440px)] aspect-square rounded-full bg-brand-soft" />
+            <YouTubeVideo
+              id={tour.id}
+              title={tour.title}
+              vertical
+              label="OFFICE TOUR"
+              poster={{
+                src: `${tour.poster}-360.webp`,
+                srcSet: `${tour.poster}-360.webp 360w, ${tour.poster}-720.webp 720w`,
+                sizes: "(min-width: 1024px) 320px, 300px",
+              }}
+              className="max-w-[300px] lg:max-w-[320px]"
+            />
+          </div>
+          <a
+            href={youtubeWatchUrl(tour.id, true)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 mt-5 text-brand font-semibold text-[15px] leading-6 hover:underline underline-offset-4"
+          >
+            Watch on YouTube
+            <ArrowUpRight className="size-4" aria-hidden />
+          </a>
+        </FadeRight>
+
+        <FadeLeft delay={0.1} className="lg:col-start-1 lg:row-start-3 w-full max-w-[640px] lg:max-w-[540px] lg:mt-8">
+          {/* Side by side where there is room; stacked beside the video on desktop */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-px bg-line border border-line rounded-[20px] overflow-hidden">
+            <div className="bg-white p-5 md:p-6 flex gap-4">
+              <span className={iconTile}><MapPin className="size-[22px]" aria-hidden /></span>
+              <div>
+                <p className="font-bold text-ink text-[16px] leading-6">Our office</p>
+                <p className="text-body text-[15px] leading-6 mt-0.5">
+                  {business.address.city}, {business.address.district}, {business.address.state}
+                </p>
+                <a
+                  href={business.mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block mt-1 text-brand font-semibold text-[14px] leading-6 hover:underline underline-offset-4"
+                >
+                  Get directions
+                </a>
+              </div>
+            </div>
+            <div className="bg-white p-5 md:p-6 flex gap-4">
+              <span className={iconTile}><Clock className="size-[22px]" aria-hidden /></span>
+              <div>
+                <p className="font-bold text-ink text-[16px] leading-6">Office hours</p>
+                <p className="text-body text-[15px] leading-6 mt-0.5">
+                  {business.workingDays}
+                  <br />
+                  {business.workingHours}
+                </p>
+              </div>
+            </div>
+          </div>
+          <Link href="/contact" className={`${primaryBtn} mt-8 max-sm:w-full`}>Get in touch</Link>
+        </FadeLeft>
+      </div>
+    </section>
+  );
+}
+
 /* ── Global Trade ───────────────────────────────────────────── */
 function GlobalTrade() {
   return (
@@ -358,6 +451,7 @@ export function HomePage({ featured }: { featured: Product | null }) {
       <LuxuryExports />
       <ExportPipeline />
       <Certifications />
+      <OfficeTour />
       <GlobalTrade />
     </>
   );

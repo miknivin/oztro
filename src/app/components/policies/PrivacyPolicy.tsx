@@ -1,5 +1,6 @@
 import { ContactDetails, GrievanceOfficer, LegalPage } from "../LegalPage";
 import { business, policy } from "../../../data/business";
+import { CODE_MINUTES, SESSION_DAYS } from "../../../data/account";
 
 export function PrivacyPolicy() {
   return (
@@ -36,6 +37,10 @@ export function PrivacyPolicy() {
                 address, phone number, country, the products and quantities you are interested in, and your message.
               </li>
               <li>
+                <strong>When you sign in:</strong> your email address, to which we send a one-time sign-in code, and your
+                IP address, which we use to limit repeated sign-in attempts. There is no password.
+              </li>
+              <li>
                 <strong>When you place an order:</strong> your name, email address, phone number, delivery address,
                 company name and GSTIN if you give them, delivery instructions, and the details of your order.
               </li>
@@ -62,8 +67,13 @@ export function PrivacyPolicy() {
           content: (
             <p>
               This website does not use advertising or analytics cookies, and does not track you across other websites.
-              When you pay online, Razorpay may set cookies that its checkout needs to work and to prevent fraud. If we
-              start using analytics, we will update this policy first.
+              When you sign in, we set two cookies on that device, for up to {SESSION_DAYS} days: one keeps you signed in,
+              and the other only tells our pages that you are, so they know whether to show the sign-in window. They are
+              needed for your account and the checkout to work, hold no tracking information, and are removed when you
+              sign out. When you pay online, Razorpay may set cookies that its checkout needs to work and to prevent
+              fraud. The videos on our website are hosted on YouTube: nothing is loaded from YouTube until you press
+              play on one, and once you do, YouTube (Google) may set cookies or store data on your device under its own privacy
+              policy. If we start using analytics, we will update this policy first.
             </p>
           ),
         },
@@ -130,10 +140,11 @@ export function PrivacyPolicy() {
               </p>
               <p>
                 We keep your data only as long as we need it for the purposes above. Order and invoice records are kept for
-                as long as Indian tax and accounting laws require. When you order, we also keep a customer record with your
-                contact details and the delivery address you used last, linked to your orders, and update it each time you
-                order. You don&apos;t need an account to order, and there is no password. Enquiries are kept while we are in discussion with you
-                and for a reasonable time afterwards. Newsletter subscriptions are kept until you unsubscribe.
+                as long as Indian tax and accounting laws require. Your account keeps your email address and the contact
+                details and delivery address you saved last, at checkout or under My account, and is linked to your orders.
+                It is kept while you use it; ask us to delete it at any time. Sign-in codes are deleted once used or after
+                {CODE_MINUTES} minutes, and records of sign-in attempts after 15 minutes. Enquiries are kept while we are in
+                discussion with you and for a reasonable time afterwards. Newsletter subscriptions are kept until you unsubscribe.
               </p>
             </>
           ),
@@ -157,7 +168,7 @@ export function PrivacyPolicy() {
               <p>Under the Digital Personal Data Protection Act, 2023, you can ask us to:</p>
               <ul>
                 <li>tell you what personal data we hold about you and how we use it;</li>
-                <li>correct or update it;</li>
+                <li>correct or update it (you can change your saved details yourself, under My account);</li>
                 <li>delete it, except where we must keep it by law (for example, invoice records);</li>
                 <li>stop using it for something you consented to, such as the newsletter;</li>
                 <li>let someone you nominate exercise these rights on your behalf.</li>

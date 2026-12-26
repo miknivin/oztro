@@ -3,6 +3,8 @@ import { createHash, randomInt } from "node:crypto";
 import { ObjectId } from "mongodb";
 import type { CheckoutRequest, ConfirmInput, OrderCustomer, StartPayment, Totals } from "@/data/checkout";
 import { formatPrice } from "@/data/products";
+import { savedDetails } from "@/data/account";
+import type { UserDoc } from "./customer-store";
 import { getClient, getDb } from "./db";
 import {
   checkoutSignatureValid, createRazorpayOrder, fetchOrderPayments, fetchPayment, fetchRazorpayOrder, razorpayKeyId,
@@ -14,14 +16,15 @@ import { loadShopSettings } from "./settings";
    Staff see them under Orders in the admin panel. This mirrors oztro-admin;
    change them together:
    - src/models/Order.ts      the order's shape and defaults
-   - src/models/User.ts       the user's shape (a shop customer, not a login)
+   - src/models/User.ts       the customer's account (customer-store.ts)
    - src/lib/orders.ts        createOrder(): prices from the catalogue, the
                               settings' shipping fee and per-order limit
    - src/lib/references.ts    newOrderReference(): OZT-YYMMDD-XXXX, India date
 
    1. startOrder() works out the total from the database and creates the
-      payment session: a Razorpay order, then, in one transaction, the user
-      (from the checkout details) and the order, "awaiting_payment".
+      payment session: a Razorpay order, then, in one transaction, the
+      signed-in customer's account (updated to the checkout details) and the
+      order, "awaiting_payment".
    2. The customer pays in Razorpay Checkout.
    3. confirmPayment() checks Razorpay's signed reply and the payment, then
       moves the order to "placed". The Razorpay webhook (razorpay-webhook.ts)
@@ -58,23 +61,6 @@ export type OrderDoc = {
   __v: number;
 };
 
-/* A shop customer, one per email (oztro-admin/src/models/User.ts). Not a
-   login: customers don't sign in. Holds the latest checkout details; each
-   order keeps its own copy in `customer`. */
-type UserDoc = {
-  _id: ObjectId;
-  email: string;
-  name: string;
-  phone: string;
-  company: string;
-  gstin: string;
-  address: { address1: string; address2: string; city: string; state: string; postalCode: string; country: string; countryCode: string };
-  lastCheckoutAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
-  __v: number;
-};
-
 type ProductDoc = { slug: string; name: string; netWeight?: string; price?: unknown; inStock?: unknown; status: string };
 
 type Refusal = { ok: false; status: 409 | 422 | 503; error: string };
@@ -104,7 +90,8 @@ function newOrderReference(date = new Date()) {
 /* For the routes: this call placed the order, so email staff (after replying) */
 export type PlacedAlert = { placedNow: boolean; orderId: string; paymentId: string; captured: boolean };
 
-export async function startOrder(r: CheckoutRequest): Promise<({ ok: true; alert?: PlacedAlert } & StartPayment) | Refusal> {
+/* userId: the signed-in customer, whose email r.customer carries */
+export async function startOrder(r: CheckoutRequest, userId: string): Promise<({ ok: true; alert?: PlacedAlert } & StartPayment) | Refusal> {
   const settings = await loadShopSettings();
   if (!settings.onlinePayment) {
     return refuse(503, "We aren't taking orders online right now. Please try again later, or send us an enquiry.");
@@ -137,7 +124,7 @@ export async function startOrder(r: CheckoutRequest): Promise<({ ok: true; alert
   const existing = await orders.findOne({ idempotencyKey });
   const order =
     existing ??
-    (await createOrderWithUser(r, idempotencyKey, {
+    (await createOrderWithUser(r, new ObjectId(userId), idempotencyKey, {
       items: [{ slug: product.slug, name: product.name, netWeight: product.netWeight ?? "", qty: r.qty, unitPrice: price, lineTotal: subtotal }],
       totals,
     }));
@@ -162,15 +149,16 @@ export async function startOrder(r: CheckoutRequest): Promise<({ ok: true; alert
   };
 }
 
-/* ── A new checkout: the payment session and the user, all or nothing ──
+/* ── A new checkout: the payment session and the account, all or nothing ──
    1. The Razorpay order (on Razorpay's side, so outside the database).
-   2. One transaction: create the user from the checkout details (or update
-      them to these details, if the email is known) and save the order with
-      its Razorpay order. Both are saved, or neither is.
+   2. One transaction: update the signed-in customer's account to the
+      checkout details (saved for next time) and save the order with its
+      Razorpay order. Both are saved, or neither is.
    If step 1 fails, nothing is saved. If step 2 fails, the Razorpay order is
    left unused: its id never reaches the customer, so it can't be paid. */
 async function createOrderWithUser(
   r: CheckoutRequest,
+  userId: ObjectId,
   idempotencyKey: string,
   priced: { items: OrderItem[]; totals: Totals & { total: number } },
 ): Promise<OrderDoc> {
@@ -201,6 +189,7 @@ async function createOrderWithUser(
       currency: "INR",
       payment: { method: "online", status: "pending", razorpayOrderId: razorpayOrder.id, razorpayPaymentId: "" },
       customer: c,
+      userId,
       shipment: { carrier: "", trackingNumber: "", shippedAt: null },
       activity: [{ kind: "event", text: "Checkout started on the website; waiting for online payment", by: "Website", at: now }],
       createdAt: now,
@@ -212,27 +201,12 @@ async function createOrderWithUser(
       await client.withSession((session) =>
         /* Retried by the driver on a transient conflict, e.g. the same customer checking out in two tabs */
         session.withTransaction(async () => {
-          const user = await users.findOneAndUpdate(
-            { email: c.email },
-            {
-              $set: {
-                name: c.name,
-                phone: c.phone,
-                company: c.company,
-                gstin: c.gstin,
-                address: {
-                  address1: c.address1, address2: c.address2, city: c.city, state: c.state,
-                  postalCode: c.postalCode, country: c.country, countryCode: c.countryCode,
-                },
-                lastCheckoutAt: now,
-                updatedAt: now,
-              },
-              $setOnInsert: { email: c.email, createdAt: now, __v: 0 },
-            },
-            { upsert: true, returnDocument: "after", projection: { _id: 1 }, session },
+          const saved = await users.updateOne(
+            { _id: userId, email: c.email },
+            { $set: { ...savedDetails(c), lastCheckoutAt: now, updatedAt: now } },
+            { session },
           );
-          if (!user) throw new Error("The user wasn't saved");
-          order.userId = user._id;
+          if (saved.matchedCount !== 1) throw new Error("The customer's account wasn't found");
           await orders.insertOne(order, { session });
         }),
       );
@@ -242,8 +216,7 @@ async function createOrderWithUser(
       /* Rolled back. The same checkout sent twice at once: the other one was saved */
       const saved = await orders.findOne({ idempotencyKey });
       if (saved) return saved;
-      /* Otherwise the random reference was taken, or a new user with this email
-         was saved at that moment: try again with a fresh reference */
+      /* Otherwise the random reference was taken: try again with a fresh one */
     }
   }
   throw new Error("Could not save the order");

@@ -1,6 +1,8 @@
 /* ── Checkout: the form, its rules and the order totals ────────
    Customers pay online through Razorpay when they order; there is no Cash
    on Delivery. Flow:
+   Customers must be signed in (src/data/account.ts): the order's email is
+   the one they signed in with.
    1. The browser checks the form (checkoutErrors) and posts it to
       /api/orders, which checks it again (parseCheckout), works out the total
       from the database and saves the order as "awaiting_payment"
@@ -144,12 +146,13 @@ export type ConfirmInput = {
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/* Server-side check of what the browser sent */
-export function parseCheckout(body: unknown): { ok: true; request: CheckoutRequest } | { ok: false; error: string } {
+/* Server-side check of what the browser sent. `email`: the signed-in customer's, used whatever the form says. */
+export function parseCheckout(body: unknown, email: string): { ok: true; request: CheckoutRequest } | { ok: false; error: string } {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const raw = (b.customer && typeof b.customer === "object" ? b.customer : {}) as Record<string, unknown>;
   const form = Object.fromEntries(checkoutFields.map((k) => [k, str(raw[k]).slice(0, 2000)])) as CheckoutForm;
   form.country = form.country.trim().toUpperCase();
+  form.email = email;
 
   const productSlug = str(b.productSlug);
   if (!SLUG.test(productSlug) || productSlug.length > 120) return { ok: false, error: "Unknown product" };

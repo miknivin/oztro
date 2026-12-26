@@ -4,15 +4,17 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
-  BadgeCheck, ChevronRight, Earth, Expand, FlaskConicalOff, Funnel, Hand, Leaf, Mountain, Package, ShieldCheck, ShoppingBag, Sun, Truck,
+  ArrowUpRight, BadgeCheck, ChevronRight, Earth, Expand, FlaskConicalOff, Funnel, Hand, Leaf, Mountain, Package, Play, ShieldCheck, ShoppingBag,
+  Sun, Truck,
 } from "lucide-react";
 import { FadeLeft, FadeRight, FadeUp, Stagger, StaggerItem } from "./animations";
 import { Eyebrow, Pipeline, card, h2Cls, primaryBtn } from "./section";
 import { QtyStepper } from "./QtyStepper";
+import { YouTubeVideo, youtubeWatchUrl } from "./YouTubeVideo";
 import { BulkEnquiryButton } from "./BulkEnquiry";
 import { deliveryWindow } from "../../data/business";
 import { MAX_QTY } from "../../data/checkout";
-import { formatPrice, imageSrcSet, type IconKey, type Product } from "../../data/products";
+import { formatPrice, imageSrcSet, videoPoster, type IconKey, type Product } from "../../data/products";
 
 const icons: Record<IconKey, typeof Leaf> = {
   leaf: Leaf, hand: Hand, earth: Earth, sun: Sun, shield: ShieldCheck, "no-additives": FlaskConicalOff,
@@ -29,7 +31,7 @@ const loadLightbox = () => import("./ProductLightbox");
 const ProductLightbox = dynamic(loadLightbox, { ssr: false });
 
 /* ── Gallery: large image with a row of thumbnails; the large image opens full screen ── */
-function Gallery({ product }: { product: Product }) {
+function Gallery({ product, onWatch }: { product: Product; onWatch?: () => void }) {
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -37,35 +39,50 @@ function Gallery({ product }: { product: Product }) {
   const img = product.images[active];
   return (
     <div className="flex flex-col gap-3">
-      <button
-        ref={opener}
-        type="button"
-        aria-haspopup="dialog"
-        aria-label={`View image ${active + 1} of ${product.images.length} full screen`}
-        onPointerEnter={loadLightbox}
-        onFocus={loadLightbox}
-        onTouchStart={loadLightbox}
-        onClick={() => {
-          setMounted(true);
-          setOpen(true);
-        }}
-        className="group relative block w-full bg-pack rounded-[20px] md:rounded-[28px] overflow-hidden aspect-[4/5] cursor-zoom-in"
-      >
-        <img
-          key={img.base}
-          src={`${img.base}-1200.webp`}
-          srcSet={imageSrcSet(img)}
-          sizes="(min-width: 1024px) 640px, 100vw"
-          alt={img.alt}
-          className="w-full h-full object-cover"
-        />
-        <span
-          aria-hidden
-          className="absolute right-3 bottom-3 md:right-4 md:bottom-4 size-10 md:size-11 rounded-full bg-white/90 text-ink flex items-center justify-center shadow-[0_6px_20px_-6px_rgba(0,0,0,0.45)] transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none"
+      <div className="relative">
+        <button
+          ref={opener}
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`View image ${active + 1} of ${product.images.length} full screen`}
+          onPointerEnter={loadLightbox}
+          onFocus={loadLightbox}
+          onTouchStart={loadLightbox}
+          onClick={() => {
+            setMounted(true);
+            setOpen(true);
+          }}
+          className="group relative block w-full bg-pack rounded-[20px] md:rounded-[28px] overflow-hidden aspect-[4/5] cursor-zoom-in"
         >
-          <Expand className="size-[18px]" strokeWidth={2} />
-        </span>
-      </button>
+          <img
+            key={img.base}
+            src={`${img.base}-1200.webp`}
+            srcSet={imageSrcSet(img)}
+            sizes="(min-width: 1024px) 640px, 100vw"
+            alt={img.alt}
+            className="w-full h-full object-cover"
+          />
+          <span
+            aria-hidden
+            className="absolute right-3 bottom-3 md:right-4 md:bottom-4 size-10 md:size-11 rounded-full bg-white/90 text-ink flex items-center justify-center shadow-[0_6px_20px_-6px_rgba(0,0,0,0.45)] transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none"
+          >
+            <Expand className="size-[18px]" strokeWidth={2} />
+          </span>
+        </button>
+        {/* Top corner, so it shows without scrolling; jumps to the product's video and starts it */}
+        {onWatch && (
+          <button
+            type="button"
+            onClick={onWatch}
+            className="absolute left-3 top-3 md:left-4 md:top-4 inline-flex items-center gap-2 h-10 md:h-11 pl-1.5 pr-4 rounded-full bg-white/90 text-ink font-semibold text-[14px] leading-5 shadow-[0_6px_20px_-6px_rgba(0,0,0,0.45)] transition-colors hover:bg-white cursor-pointer"
+          >
+            <span aria-hidden className="size-7 md:size-8 rounded-full bg-brand text-white flex items-center justify-center">
+              <Play className="size-3.5 translate-x-px fill-current" strokeWidth={0} />
+            </span>
+            Watch video
+          </button>
+        )}
+      </div>
       {mounted && (
         <ProductLightbox
           images={product.images}
@@ -98,6 +115,16 @@ function Gallery({ product }: { product: Product }) {
 
 export function ProductPage({ product }: { product: Product }) {
   const [qty, setQty] = useState(1);
+  const video = product.video;
+  const videoTitle = video?.title || `${product.name}: video`;
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const videoBox = useRef<HTMLDivElement>(null);
+  /* "Watch video" on the photo: scroll to the video and start it */
+  function watchVideo() {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    videoBox.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    setVideoPlaying(true);
+  }
   return (
     <>
       {/* ── Overview ─────────────────────────────────────────── */}
@@ -111,7 +138,7 @@ export function ProductPage({ product }: { product: Product }) {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14">
             <FadeLeft className="lg:col-span-7">
-              <Gallery product={product} />
+              <Gallery product={product} onWatch={video ? watchVideo : undefined} />
             </FadeLeft>
 
             <FadeRight className="lg:col-span-5 lg:pt-4">
@@ -192,6 +219,40 @@ export function ProductPage({ product }: { product: Product }) {
               label: j.title,
               desc: j.desc,
             }))}
+            media={
+              video && (
+                <div ref={videoBox} className={`mx-auto ${video.vertical ? "max-w-[320px]" : "max-w-[960px]"}`}>
+                  <YouTubeVideo
+                    id={video.youtubeId}
+                    title={videoTitle}
+                    vertical={video.vertical}
+                    poster={
+                      video.vertical
+                        ? { src: videoPoster(video.youtubeId, 640) }
+                        : {
+                            src: videoPoster(video.youtubeId, 1280),
+                            srcSet: [320, 640, 1280].map((w) => `${videoPoster(video.youtubeId, w as 320 | 640 | 1280)} ${w}w`).join(", "),
+                            sizes: "(min-width: 1024px) 960px, 100vw",
+                          }
+                    }
+                    playing={videoPlaying}
+                    onPlay={() => setVideoPlaying(true)}
+                  />
+                  <div className={`flex flex-col gap-1 mt-4 ${video.vertical ? "items-center text-center" : "sm:flex-row sm:items-center sm:justify-between sm:gap-6"}`}>
+                    <p className="font-semibold text-ink text-[15px] md:text-[16px] leading-6">{videoTitle}</p>
+                    <a
+                      href={youtubeWatchUrl(video.youtubeId, video.vertical)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 shrink-0 text-brand font-semibold text-[15px] leading-6 hover:underline underline-offset-4"
+                    >
+                      Watch on YouTube
+                      <ArrowUpRight className="size-4" aria-hidden />
+                    </a>
+                  </div>
+                </div>
+              )
+            }
           />
         </div>
       </section>

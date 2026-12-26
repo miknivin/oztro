@@ -32,10 +32,21 @@ export function IconTile({ d, vw }: { d: string; vw: string }) {
 }
 
 /* ── Export pipeline — vertical timeline on small screens, row on desktop ── */
-/* Each step takes either raw svg path data (d + vw) or a ready-made icon */
+/* Each step takes either raw svg path data (d + vw) or a ready-made icon.
+   media (optional) sits between the heading and the steps, e.g. a video. */
 export type PipelineStep = { d?: string; vw?: string; icon?: ReactNode; label: string; desc: string };
 
-export function Pipeline({ steps, title = "The Export Pipeline", intro }: { steps: PipelineStep[]; title?: string; intro?: string }) {
+export function Pipeline({
+  steps,
+  title = "The Export Pipeline",
+  intro,
+  media,
+}: {
+  steps: PipelineStep[];
+  title?: string;
+  intro?: string;
+  media?: ReactNode;
+}) {
   return (
     <>
       <FadeUp className="text-center mb-10 md:mb-14">
@@ -44,6 +55,7 @@ export function Pipeline({ steps, title = "The Export Pipeline", intro }: { step
           <p className="text-body text-[16px] md:text-[17px] leading-[1.7] max-w-[600px] mx-auto mt-4">{intro}</p>
         )}
       </FadeUp>
+      {media && <FadeUp className="mb-12 md:mb-16">{media}</FadeUp>}
       <Stagger fast className="max-w-[440px] lg:max-w-none mx-auto flex flex-col lg:flex-row">
         {steps.map((s, i) => (
           <StaggerItem

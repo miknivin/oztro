@@ -52,7 +52,7 @@ export const whatsappHref = (n: string) => `https://wa.me/${n.replace(/\D/g, "")
 /* What the policies promise. Change a number here and every page follows. */
 export const policy = {
   /* Shown as "Last updated" on every policy page */
-  updated: "2026-12-22",
+  updated: "2026-12-25",
   /* Usual retail delivery time, counted from order confirmation */
   deliveryDays: { min: 4, max: 10 },
   /* Damaged, wrong or missing items must be reported within this time of delivery */

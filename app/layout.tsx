@@ -3,6 +3,7 @@ import "./globals.css";
 import { Navbar } from "@/app/components/Navbar";
 import { Footer } from "@/app/components/Footer";
 import { MotionProvider } from "@/app/components/animations";
+import { SignInProvider } from "@/app/components/account/SignIn";
 
 export const metadata: Metadata = {
   title: "OZTTRO — Premium Global Spice Exports",
@@ -26,9 +27,11 @@ export default function RootLayout({
     <html lang="en">
       <body className="bg-white text-body min-h-screen font-sans">
         <MotionProvider>
-          <Navbar />
-          <main className="overflow-x-clip">{children}</main>
-          <Footer />
+          <SignInProvider>
+            <Navbar />
+            <main className="overflow-x-clip">{children}</main>
+            <Footer />
+          </SignInProvider>
         </MotionProvider>
       </body>
     </html>

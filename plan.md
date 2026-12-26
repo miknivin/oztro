@@ -59,11 +59,12 @@ Staff see it in the admin panel straight away.
 | Database unreachable | 502 | Same message |
 | Spam trap filled in | 200, nothing stored | "Enquiry sent" |
 
-### 3.2 Orders and users: done
+### 3.2 Orders and customer accounts: done
 
+- **Customers sign in when they pay**: they fill in the checkout, press Pay, and enter a 6-digit code emailed through Resend (no password), in a pop-up that then carries on to the payment. The first sign-in creates their account: the admin's `User` record, one per email. Under **My account** (`/account`) they see their orders with their progress (placed, confirmed, shipped, delivered, and the courier and tracking number staff enter), each order's own page, and **My details** (name, phone, address), which the checkout starts with. Customers get no order email from the site; Razorpay sends the payment receipt.
 - Customers pay online when they order; there is no Cash on Delivery. The site writes `orders` and `users` straight into the database (`src/lib/order-store.ts`), following the admin's `Order` and `User` models and its pricing rules: catalogue price, the settings' shipping fee and per-order limit, `OZT-YYMMDD-XXXX` references. Two copies of the pricing logic now exist, so change them together.
-- **A user** is a shop customer made from the checkout details: one per email, updated to the latest details at each checkout. It is not a login. Each order keeps its own copy of the details.
-- **The payment session and the user are created together.** The Razorpay order comes first. Then one database transaction creates or updates the user and saves the order (`awaiting_payment`). Either both are saved or neither is.
+- **An account's details change only while its owner is signed in:** at checkout (saved for next time) or under My details. The order's email is always the signed-in one. Each order keeps its own copy of the details.
+- **The payment session and the account are saved together.** The Razorpay order comes first. Then one database transaction updates the signed-in customer's account and saves the order (`awaiting_payment`). Either both are saved or neither is.
 - The order becomes `placed` when the payment is confirmed (3.4), and staff get an email (`ORDER_ALERT_EMAIL`).
 - Checkouts that were never paid stay `awaiting_payment`, listed under their own tab in the admin.
 
@@ -82,7 +83,7 @@ Staff see it in the admin panel straight away.
 1. ~~Publish the policy pages Razorpay asks for.~~ Done: `/privacy-policy`, `/terms`, `/refund-policy`, `/shipping-policy`, plus `/contact` and `/about`, all linked from the footer. Checkout links the terms and refund policy next to the Pay button. Before applying, Razorpay also needs:
    - ~~A visible price on the product page and checkout.~~ Done: ₹1,450 with free shipping, both read from the database.
    - The site live on its domain. Give Razorpay `/shop` as the pricing page.
-   - A sample invoice, and the answer "No" to "Is login required?" (the shop has no accounts).
+   - A sample invoice. To "Is login required?" the answer is now **Yes**: customers sign in with an emailed code to pay. No test login is needed, as reviewers can sign in with any email address of their own and get a code.
 2. ~~**Payment flow.**~~ Done:
    - `POST /api/orders`: the server works out the total from the database and creates the payment session (3.2).
    - The browser opens Razorpay Checkout with the key id the server sends.
@@ -107,7 +108,8 @@ Set these in Vercel → Project → Settings → Environment Variables. For loca
 | `RAZORPAY_KEY_ID` | Site server | Razorpay orders; sent to the browser to open Razorpay Checkout (3.4) | Yes, it's public by design |
 | `RAZORPAY_KEY_SECRET` | Site server | Creating Razorpay orders and verifying payments (3.4) | **Never** |
 | `RAZORPAY_WEBHOOK_SECRET` | Site server | Checking Razorpay's webhook (3.4) | **Never** |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_FROM_NAME` | Site server | Emails to staff about paid orders, sent through Resend's API. The site never uses the company mail server. | **Never** (the key) |
+| `CUSTOMER_SESSION_SECRET` | Site server | Customers' sign-in: signs their cookie and their sign-in codes. At least 32 random characters; changing it signs every customer out. Without it nobody can sign in, so nobody can check out. | **Never** |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_FROM_NAME` | Site server | Customers' sign-in codes and emails to staff about paid orders, sent through Resend's API. The site never uses the company mail server. | **Never** (the key) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Admin only | The company mail server: the admin's sign-in codes | **Never** |
 | `ORDER_ALERT_EMAIL` | Site server | Who gets the new-order emails (default ozttroexport@gmail.com) | No |
 
@@ -116,14 +118,14 @@ Set these in Vercel → Project → Settings → Environment Variables. For loca
 The live Contact form still sends by email. Once this work is deployed, the site depends on the database, not on the admin app:
 - **The build reads the catalogue.** Without `MONGODB_URI`, or with the database unreachable, the Vercel build fails. This is deliberate: an empty shop never goes live.
 - The Contact form and the bulk enquiry pop-up save into the database. Staff need the admin panel to read them.
-- Checkout saves orders and users into the database, and is closed until the Razorpay keys are set and staff switch on online payment.
+- Checkout needs a signed-in customer, saves orders and accounts into the database, and is closed until the Razorpay keys are set and staff switch on online payment.
 
 **Order:**
 1. In Atlas → Network Access, allow access from anywhere (`0.0.0.0/0`). Vercel has no fixed IP addresses.
 2. In Atlas → Database Access, create a database user for the site with only the rights listed in `CLAUDE.md`.
 3. Set `MONGODB_URI` (with that user) and `REVALIDATE_SECRET` in this project's Vercel settings. Set `SITE_URL` and the same `REVALIDATE_SECRET` in the admin's, so product edits refresh the site.
-4. Verify a sending domain in Resend (auth.ozttro.in is verified; the "From" address must be on it, e.g. orders@auth.ozttro.in). Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, the `RESEND_*` values and `ORDER_ALERT_EMAIL` here. Set the `SMTP_*` values in the admin, for its sign-in codes.
-5. Run the admin's `npm run seed` once against Atlas, so the `users` collection and the new order indexes exist. It adds what's missing and never overwrites.
+4. Verify a sending domain in Resend (auth.ozttro.in is verified; the "From" address must be on it, e.g. orders@auth.ozttro.in). Set `CUSTOMER_SESSION_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, the `RESEND_*` values and `ORDER_ALERT_EMAIL` here. Set the `SMTP_*` values in the admin, for its sign-in codes.
+5. Run the admin's `npm run seed` once against Atlas, so the indexes exist: one account per email, the order lookups, and the ones that make MongoDB delete used sign-in codes and old sign-in attempts on its own. It adds what's missing and never overwrites.
 6. Deploy this site. Deploy the admin, with a staff login, so staff can read the enquiries and orders.
 7. Add the Razorpay webhook, switch on "Accept orders with online payment" in the admin's Settings, and make a test payment (3.4).
 
@@ -151,7 +153,7 @@ Site fixes:
 ## 7. Phases
 
 1. ~~**Enquiries.**~~ Done. They are saved straight into the database. Set `MONGODB_URI` in Vercel, then deploy this work.
-2. ~~**Orders.**~~ Done. Paid orders and their users are saved straight into the database.
+2. ~~**Orders.**~~ Done. Paid orders and customer accounts are saved straight into the database; customers sign in with an emailed code and follow their orders under My account.
 3. ~~**Products.**~~ Done. The site reads the catalogue from the database and refreshes through `/api/revalidate`.
 4. **Online payment.** Built. Waiting for the Razorpay keys, then test it and switch it on in the admin (3.4).
 5. **Newsletter.** Footer signups go to the admin panel.
